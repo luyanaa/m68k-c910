@@ -1,0 +1,21 @@
+	********* Init Program *********
+	********* Wipe memory to 0 *********
+	********* Read program *********
+	********* Load program to memory *********
+UISA_MON first valid observed cycle=2080 slot_count=1
+**********************************************
+*    simulation finished successfully        *
+**********************************************
+- ../logical/tb/tb_verilator.v:315: Verilog $finish
+UISA_MON FINAL total_valid=4387 error_count=0
+UISA_MON FINAL violations vld=0 dst=0 class=0 len=0 boundary=0 seq=0 macro_rep=0 orphan=0
+UISA_MON FINAL class[0]=2248
+UISA_MON FINAL class[1]=722
+UISA_MON FINAL class[2]=49
+UISA_MON FINAL class[3]=40
+UISA_MON FINAL class[8]=228
+UISA_MON FINAL class[9]=245
+UISA_MON FINAL class[12]=737
+UISA_MON FINAL class[13]=26
+UISA_MON FINAL class[14]=47
+UISA_MON FINAL class[15]=45

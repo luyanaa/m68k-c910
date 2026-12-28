@@ -6616,6 +6616,103 @@ assign idu_had_debug_info[49]    = ctrl_top_is_vmb_full;
 
 
 
+`ifdef UISA_SHADOW
+//==========================================================
+//  Pass 1 Lane B shadow uop chain (ID -> IR boundary)
+//  Additive, ifdef-gated: instantiated at ct_idu_top only; taps the
+//  existing dp_id_pipedown_inst0..3_data / ctrl_id_pipedown_inst*_vld
+//  and observes legacy IR signals already wired at this level.
+//  See core/rtl/INTEGRATION-MAP.md.
+//==========================================================
+wire         uisa_shadow_flush;
+wire [3:0]   uisa_shadow_vld;
+wire [161:0] uisa_shadow_luop0;
+wire [161:0] uisa_shadow_luop1;
+wire [161:0] uisa_shadow_luop2;
+wire [161:0] uisa_shadow_luop3;
+wire [46:0]  uisa_shadow_macro0;
+wire [46:0]  uisa_shadow_macro1;
+wire [46:0]  uisa_shadow_macro2;
+wire [46:0]  uisa_shadow_macro3;
+wire [31:0]  uisa_mon_error_count;
+wire [31:0]  uisa_mon_total_valid;
+
+assign uisa_shadow_flush = rtu_idu_flush_fe || iu_yy_xx_cancel;
+
+ct_idu_uop_pack  x_ct_idu_uop_pack (
+  .forever_cpuclk       (forever_cpuclk                      ),
+  .cpurst_b             (cpurst_b                            ),
+  .ctrl_ir_stall        (ctrl_ir_stall                       ),
+  .rtu_idu_flush_fe     (rtu_idu_flush_fe                    ),
+  .iu_yy_xx_cancel      (iu_yy_xx_cancel                     ),
+  .id_pipedown_vld      ({ctrl_id_pipedown_inst3_vld,
+                          ctrl_id_pipedown_inst2_vld,
+                          ctrl_id_pipedown_inst1_vld,
+                          ctrl_id_pipedown_inst0_vld}         ),
+  .id_inst0_data        (dp_id_pipedown_inst0_data           ),
+  .id_inst1_data        (dp_id_pipedown_inst1_data           ),
+  .id_inst2_data        (dp_id_pipedown_inst2_data           ),
+  .id_inst3_data        (dp_id_pipedown_inst3_data           ),
+  .cp0_idu_fs           (cp0_idu_fs                          ),
+  .cp0_idu_frm          (cp0_idu_frm                         ),
+  .cp0_idu_vill         (cp0_idu_vill                        ),
+  .cp0_idu_cskyee       (cp0_idu_cskyee                      ),
+  .shadow_vld           (uisa_shadow_vld                     ),
+  .shadow_luop0         (uisa_shadow_luop0                   ),
+  .shadow_luop1         (uisa_shadow_luop1                   ),
+  .shadow_luop2         (uisa_shadow_luop2                   ),
+  .shadow_luop3         (uisa_shadow_luop3                   ),
+  .shadow_macro0        (uisa_shadow_macro0                  ),
+  .shadow_macro1        (uisa_shadow_macro1                  ),
+  .shadow_macro2        (uisa_shadow_macro2                  ),
+  .shadow_macro3        (uisa_shadow_macro3                  )
+);
+
+ct_idu_uop_mon  x_ct_idu_uop_mon (
+  .forever_cpuclk       (forever_cpuclk                      ),
+  .cpurst_b             (cpurst_b                            ),
+  .ctrl_ir_stall        (ctrl_ir_stall                       ),
+  .flush                (uisa_shadow_flush                   ),
+  .shadow_vld           (uisa_shadow_vld                     ),
+  .shadow_luop0         (uisa_shadow_luop0                   ),
+  .shadow_luop1         (uisa_shadow_luop1                   ),
+  .shadow_luop2         (uisa_shadow_luop2                   ),
+  .shadow_luop3         (uisa_shadow_luop3                   ),
+  .shadow_macro0        (uisa_shadow_macro0                  ),
+  .shadow_macro1        (uisa_shadow_macro1                  ),
+  .shadow_macro2        (uisa_shadow_macro2                  ),
+  .shadow_macro3        (uisa_shadow_macro3                  ),
+  .legacy_vld           ({ctrl_top_ir_inst3_vld,
+                          ctrl_top_ir_inst2_vld,
+                          ctrl_top_ir_inst1_vld,
+                          ctrl_top_ir_inst0_vld}              ),
+  .legacy_is0           (dp_ir_inst0_data                    ),
+  .legacy_is1           (dp_ir_inst1_data                    ),
+  .legacy_is2           (dp_ir_inst2_data                    ),
+  .legacy_is3           (dp_ir_inst3_data                    ),
+  .legacy_ctrl_info0    (dp_ctrl_ir_inst0_ctrl_info          ),
+  .legacy_ctrl_info1    (dp_ctrl_ir_inst1_ctrl_info          ),
+  .legacy_ctrl_info2    (dp_ctrl_ir_inst2_ctrl_info          ),
+  .legacy_ctrl_info3    (dp_ctrl_ir_inst3_ctrl_info          ),
+  .legacy_dst_vld       ({dp_ctrl_ir_inst3_dst_vld,
+                          dp_ctrl_ir_inst2_dst_vld,
+                          dp_ctrl_ir_inst1_dst_vld,
+                          dp_ctrl_ir_inst0_dst_vld}           ),
+  .legacy_dst_x0        ({dp_ctrl_ir_inst3_dst_x0,
+                          dp_ctrl_ir_inst2_dst_x0,
+                          dp_ctrl_ir_inst1_dst_x0,
+                          dp_ctrl_ir_inst0_dst_x0}            ),
+  .error_count          (uisa_mon_error_count                ),
+  .total_valid_count    (uisa_mon_total_valid                )
+);
+
+wire _uisa_shadow_unused_ok = &{1'b0, uisa_mon_error_count, uisa_mon_total_valid,
+                                uisa_shadow_vld, uisa_shadow_luop0, uisa_shadow_luop1,
+                                uisa_shadow_luop2, uisa_shadow_luop3,
+                                uisa_shadow_macro0, uisa_shadow_macro1,
+                                uisa_shadow_macro2, uisa_shadow_macro3};
+`endif
+
 // &ModuleEnd; @269
 endmodule
 

@@ -1,0 +1,9 @@
+[baseline] building simulator (verilator), log: /home/yanlu/m68k-c910/ci/baseline/logs/sim_build_verilator.log
+[baseline] staging case hello_world (FILE=hello_world)
+[baseline] building ELF/pat for hello_world (log: /home/yanlu/m68k-c910/ci/baseline/logs/case_build_hello_world.log)
+[baseline] running hello_world (log: /home/yanlu/m68k-c910/ci/baseline/logs/hello_world.sim.log)
+[baseline] PASS: hello_world (report=TEST PASS, log=/home/yanlu/m68k-c910/ci/baseline/logs/hello_world.sim.log)
+[baseline] staging case ISA_IMAC (FILE=ct_imac_smoke)
+[baseline] building ELF/pat for ISA_IMAC (log: /home/yanlu/m68k-c910/ci/baseline/logs/case_build_ISA_IMAC.log)
+[baseline] running ISA_IMAC (log: /home/yanlu/m68k-c910/ci/baseline/logs/ISA_IMAC.sim.log)
+[baseline] PASS: ISA_IMAC (report=TEST PASS, log=/home/yanlu/m68k-c910/ci/baseline/logs/ISA_IMAC.sim.log)
