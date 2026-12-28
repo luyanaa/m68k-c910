@@ -1,110 +1,127 @@
-# 统一 µISA 规范 v0.1（草案）
+# 统一 µISA 规范 v0.2
 
-> 状态：草案，待 oracle 评审与 Pass 1 实施校准。
-> 事实依据：`doc/arch/recon/idu-inventory.md`、`doc/arch/recon/rtu-lsu-cp0-inventory.md`。
-> 本文档定义**逻辑接口**；位宽为预算，最终由 Generator 按配置生成。
+> 状态：v0.2，2026-12-28。合并 oracle 设计评审（Pass 1 gate，attempt 1）。
+> 评审否决/修正已并入：适配器边界、立即数策略、function_id 分层、
+> pred/flags 统一操作数、reg_class 扩宽、operand_size/result_mode 扩宽、
+> shadow 实现与验证策略。事实依据见 recon/research 文档。
 
-## 0. 关键实现决策（先行说明）
+## 0. 实现决策
 
-**D1 — 不用 SystemVerilog struct/interface 做物理载体。**
-vendored RTL 为 Verilog-2001 + `\`define` 位域宏风格，且需兼容 iverilog。
-µop 容器的物理实现 = ** Generator 生成的位域宏 include 文件**（与现有
-`IR_OPCODE`/`IS_OPCODE` 参数风格一致），逻辑上仍按下文结构体理解。
-验证环境（Verilator）可另外生成 SV typedef 视图用于断言与参考模型。
-运行时 ISA 切换不受影响：位宽按最宽配置生成，运行时切换只是插件选择问题。
+**D1 — 物理载体 = 表驱动生成的 Verilog-2001 位域宏。**
+从第一天起用 Python 表生成器（`core/generator/`，后续扩展）同时产出：
+Verilog include、Verilator SV typedef 视图、Python golden 模型偏移。
+三处偏移若手写必漂移。宏只作用于简单标识符（Verilog-2001 不允许
+`(expr)[hi:lo]`），命名空间 `UISA_*`，带 include guard，禁用 SV 语法。
+验证侧可用 SV typedef。
 
-**D2 — Pass 1 采用 shadow 并行，不切换任何消费者。**
+**D2 — Pass 1 shadow 并行，不切换消费者；`` `ifdef UISA_SHADOW`` 门控，
+默认构建 netlist 与基线完全一致。**
 
-**D3 — 逻辑寄存器模型沿用并泛化现有「架构寄存器 + 合成临时寄存器」机制**：
-C910 已有 reg32 作为 macro 内临时寄存器（`ct_idu_ir_rt.v:835`、
-`ct_idu_id_split_long.v:1324`），这与 logical_uop 的语义天然一致，
-µISA 把它从「index 32 特例」泛化为**每 macro 一组临时寄存器窗口**。
+**D3 — 逻辑寄存器泛化现有 reg32 机制**：temp 是独立 reg_class
+（TEMP_INT/TEMP_FP/TEMP_VEC），Pass 1 窗口=1（对齐 legacy index 32），
+NWISA 目标 8–16/bundle，Assist Engine 用私有 temp。
+
+**D4 — 适配器边界 = post-split slot 视图**（oracle S1）：
+`dec_slot_rv64` 消费 `{重写后 opcode, IR_INST_TYPE, split/role, decode_ctx,
+pc/length}`，**不**在适配器内重做 split_long/short/fence 展开。
+split/microcode 直接产 µop 是 Pass 2+ 的目标态；Pass 1 把 legacy 伪指令
+编码显式映射为语义 function（伪指令表见 §7）。
 
 ## 1. 数据结构
 
-### 1.1 macro_t（冷路径，Decode→Commit）
+### 1.1 macro_t（冷路径，Decode→Commit；46 bit + PC 旁置）
 
-| 字段 | 位宽预算 | 说明 |
+| 字段 | 位宽 | 说明 |
 |---|---|---|
-| pc_off | 15 | 相对 PC 偏移（沿用现有 IR_PC 14bit + 符号/低位惯例，Pass 3 重审） |
-| inst_len | 5 | 字节长度（1–22，覆盖 m68k/x86；RV 用 2/4） |
-| seq_pc_delta | — | 不单独存，由 inst_len + control_flow_kind 推导（Pass 3 定稿） |
-| exception_class | 6 | ISA 无关异常分类（见 §4） |
+| pc_off | 15 | legacy IR_PC 镜像（Pass 1）；全宽 PC 走 pcfifo/Macro Table |
+| inst_len | 5 | 字节长度（m68k ≤22、x86 ≤15；NWISA 64B bundle 需复核→候选 6 bit） |
+| exception_class | 6 | §4；illegal 的唯一权威位置（µop 不双重表达） |
 | exception_valid | 1 | |
 | serial_before/after | 2 | |
 | privileged | 1 | |
-| assist | 1 | 进 Assist Engine |
-| commit_kind | 3 | COMMIT_NORMAL/GROUP/PROGRESS/SERIAL/ATOMIC/ASSIST/DELAYED_CF |
-| control_flow_kind | 4 | 见 §5 |
-| isa_meta_ref | 8 | ISA 元数据旁表索引（SPARC nPC、ARM 状态位等） |
+| assist | 1 | |
+| restartable | 1 | m68k/x86 部分进度必需 |
+| commit_kind | 3 | §commit 策略 |
+| control_flow_kind | 4 | §5 |
+| isa_meta_ref | 8 | ISA 元数据旁表索引（含原始指令位流入口——mtval/debug 必需） |
 
-预算合计 ≈ 40 bit + PC 全宽旁置。第一版 RV64 映射中大部分字段为常数。
+合计 46 bit（修正 v0.1 的 ≈40 错误）。
+README §3.1 的 `sequential_pc/context_id/fetch_tag` 与本文差异**待 Pass 3
+定稿**（全宽 PC/上下文 id 的归属：macro_t vs pcfifo/Macro Table 旁表）。
 
 ### 1.2 logical_uop_t（Decode→Rename）
 
-| 字段 | 位宽预算 | 说明 | 现状对应 |
-|---|---|---|---|
-| op_class | 5 | §2 操作类 | 由 INST_TYPE+opcode 派生 |
-| function_id | 8 | 类内功能号 | 目前藏在 RF pipe decoder 的 funct 重译码中 |
-| src0/1/2 | 3×(3+6+1)=30 | reg_class(3)+index(6)+valid(1) | IR_SRC*/DST* 现有 6-bit+valid |
-| dst | 3+6+1=10 | 同上 | 同上 |
-| flag_src/flag_dst | 2×(4+1)=10 | flags 组 id(4)+valid(1)；RV64 恒 invalid | 无（RV 无 flags） |
-| operand_size | 2 | 8/16/32/64（log2 编码） | 散落在 size/func |
-| result_mode | 3 | 符号扩展/零扩展/饱和/合并等 | 同上 |
-| immediate_ref | 16 | Immediate Pool 索引或直接小立即数 | 目前在 RF 从 opcode 重提取 |
-| group_seq | 6 | macro 内 µop 序号 | 现 IR_SPLIT_NUM/IID_PLUS |
-| first/last | 2 | macro 边界 | 现 SPLIT/SPLIT_LAST |
-| attributes | 8 | 端口能力提示之外的 ISA 中性属性 | — |
+| 字段 | 位宽 | 说明 |
+|---|---|---|
+| op_class | 5 | §2 |
+| function_id | 8 | **canonical 标量命名空间**（整数/访存/分支/系统）；FP/向量/自定义走 ext_func |
+| ext_func | 16 | 执行单元微功能旁带（VFPU 现状需 func[19:0]+eu_sel[11:0]，cold/exec payload 承载） |
+| src0/1/2 | 3×(4+6+1)=33 | reg_class(4)+index(6)+valid(1) |
+| dst | 4+6+1=11 | 同上 |
+| pred_src/pred_dst | 2×(4+6+1)=22 | **统一条件/谓词操作数**：class ∈ {FLAGS, PRED, VEC(v0 mask)}；RV64 恒 invalid |
+| operand_size | 4 | {8,16,32,64,128,256,512,80,96,rsvd}；向量 = SEW |
+| result_mode | 4 | 符号/零扩展、W 截断、merge-preserve、饱和、NaN-box 等 |
+| imm | 32 | **per-slot 内联 canonical 立即数**（符号/零扩展/移位在译码时完成） |
+| imm_kind | 2 | NONE/INLINE/POOL（POOL 仅 >32bit 逃逸，x86-64/NWISA 配置可 IMM_W=64） |
+| pc_src | 1 | 隐式 PC 源需求（AUIPC/link/branch；PC 经 pcfifo 分发，§9） |
+| macro_ref | 4 | packet 内 macro 索引（配合 first/连续性不变量） |
+| group_seq | 6 | macro 内 µop 序号，跨周期连续（AMO 5 piece 2 周期） |
+| first/last | 2 | macro 边界（**不**等于 legacy IR_SPLIT/SPLIT_LAST，映射表见 §6） |
+| attributes | 8 | ISA 中性属性位（ordering/exclusive/predicated/move-hint…），细节由生成器分配 |
 
-预算合计 ≈ 110 bit/slot。**对照现状：IR 字 178 bit、IS 字 271 bit
-（含 32-bit opcode + 重复元数据）。µop 化后热点路径目标 48–80 bit，
-冷路径旁置。**
+合计 ≈ 158 bit/slot（v0.1 为 110；增长来自 oracle 修正：ext_func/pred/
+imm 内联/macro_ref）。**位宽是预算，由生成器按配置裁剪**（无 FP/向量配置
+可裁 ext_func/pred）。热点路径在 physical_uop 层再三分（hot/exec/cold），
+logical 层不在时序关键路径上长期存在。
 
-### 1.3 physical_uop_t（Rename→Execute）
+### 1.3 physical_uop_t
 
-logical_uop_t 中 src/dst/flag 的 class+index 替换为物理 tag（现有 preg 7-bit/
-freg-vreg 6-bit），其余字段不变；hot/exec/cold 三分在物理实现上发生在此层：
-- hot：tags+ready/age+fu_capability+rob/iid → 发射队列
-- exec：op_class/function_id/size/result_mode/imm_ref → payload RAM
-- cold：macro 引用 → Macro Table
+src/dst/pred 替换为物理 tag；exec payload ≈ 50–96 bit 承载
+op_class/function_id/ext_func/operand_size/result_mode/imm；
+cold 路径经 macro_ref → Macro Table。
+**立即数随 µop 走**（oracle 否决 per-packet pool：packet 在 IS dispatch 后
+消散到 7 个队列，pool 生命周期不成立）。
 
-## 2. op_class / function_id 分配（RV64 首版映射）
+## 2. op_class / function_id
 
-op_class[4:0] 首版分配：
+op_class[4:0] 修订版（oracle S6）：
 
 ```
 0  INT_ALU     1  INT_SHIFT   2  INT_MUL    3  INT_DIV
 4  BITFIELD    5  CMP_TEST    6  SEL_CMOV   7  LEA_AGU
-8  LOAD        9  STORE_ADDR  10 STORE_DATA 11 ATOMIC
+8  LOAD        9  STORE_ADDR  10 STORE_DATA 11 ATOMIC(rsvd,见注)
 12 BRANCH      13 BARRIER     14 SYSTEM     15 FP
-16 VECTOR      17 MOVE_MERGE  18 NOP_ASSIST 31 ILLEGAL
+16 VECTOR      17 PRED_OP(rsvd NWISA)      18–30 reserved
+31 ILLEGAL
 ```
 
-RV64 映射要点（证明覆盖性，非完整表）：
+变更与规则：
+- **删除 MOVE_MERGE / NOP_ASSIST**：move/merge/MLA 是优化 hint（attributes），
+  NOP 是 function 级操作，Assist 是 macro 级 commit_kind。
+- ATOMIC 保留待定：RV64 走 LOAD/INT_ALU/STORE/BARRIER 展开，ATOMIC 仅为
+  未来单 µop LSU 原子预留；m68k CAS/x86 LOCK 映射在各自插件设计中定。
+- CMP_TEST 仅限**只写标志/谓词的比较**；RISC-V slt/sltu 写 GPR，
+  属 INT_ALU/CMP_SLT。
+- AUIPC/LUI：AUIPC = INT_ALU/ADD + `pc_src=1`（PC 隐式源）；LUI = 立即数
+  物化（INT_ALU 功能）；**不**走 SYSTEM/SPECIAL。⚠ Pass 2 物理前提：
+  目前 pcfifo PC 只路由到 ct_iu_special（`bju_special_pc`），AUIPC/link 移入
+  ALU 管需要新 PC 路由——列入 Pass 2 范围。
+- BRANCH 条件码：function_id 子域或 attributes（RV 8、m68k 14、x86 ~16 种）。
+- function_id 为 **ISA 中性 canonical 表**（单一事实源）；T-Head pipe 局部
+  func/eu_sel 值**不**进入 canonical 命名空间；exotics 走 ext_func/Assist。
 
-| RV64 | µop |
-|---|---|
-| add/addw | INT_ALU/ADD, size=32/64, result_mode 按 W 截断 |
-| sll/srl/sra | INT_SHIFT/{LSL,LSR,ASR} |
-| mul/mulh/mulw | INT_MUL/{MUL,MULH,MULW} |
-| div/rem | INT_DIV/{DIV,REM}±U±W |
-| beq/bne/… | BRANCH/BRCC + cond code（cond 作为 function 子域，不占 flags） |
-| jal/jalr rd≠x0/x1 | **macro 展开 2 µops**：link（INT_ALU 写 rd）+ BRANCH（沿用现 split_short type0 机制，µop 化后不再伪造 opcode） |
-| load/store | LOAD/STORE_ADDR(+STORE_DATA)，size/sign_extend 入 result_mode |
-| lr/sc/amo | 沿用多 µop 展开：LOAD.excl / INT_ALU op / STORE.excl / BARRIER，**aq/rl 不再映射为伪造 fence 指令而由 ordering 属性表达**（Pass 6 落地） |
-| fence/fence.i | BARRIER/{FENCE,DRAIN,ICACHE_SYNC} |
-| csr*/mret/sret/ecall/ebreak | SYSTEM/{SYS_READ,SYS_WRITE,TRAP,ERET} |
-| zicsr/zba/zbb 等 | INT_ALU/BITFIELD 扩展 function_id |
+## 3. 立即数策略（oracle 否决后定稿）
 
-## 3. 立即数策略
+- per-slot 内联 canonical 值：译码时完成符号/零扩展与移位（U 型 <<12、
+  B/J 拼接等），执行单元不再做任何格式提取。
+- RV64/m68k 最大有效立即数 32 bit；x86 imm64 / NWISA literal 经 IMM_W=64
+  配置或 POOL 逃逸（macro/Assist 旁表索引，非 per-packet）。
+- canonical 规范化表（Pass 1 Lane A 的比对基准）：
+  pipe0 LUI src1_imm 现状为**未移位 raw** `{44'b0,op[31:12]}`（SPECIAL 单元内
+  才移位）；AUIPC/pseudo-auipc 在 special 单元符号扩展规则不同；I-type 64-bit
+  符号扩展；pipe2 offset 21-bit；pipe3/4 raw 12-bit。µop 一律输出**语义值**。
 
-- 小立即数（≤12 bit 有效位 + 移位量）内联于 immediate_ref。
-- 大立即数（U-type、64-bit 合成）进 **Immediate Pool**（每 macro 或每 packet
-  索引）。RV64 的 LUI/AUIPC 走 ALU 立即数路径，与现状一致。
-- **关键变化**：立即数在 **ID 译码时一次性提取**，不再由 7 个 RF pipe decoder
-  各自从 opcode 重新提取（现状证据：idu-inventory §3）。
-
-## 4. exception_class（ISA 无关分类 → ISA 具体 cause 由插件映射）
+## 4. exception_class（ISA 无关分类）
 
 ```
 0 NONE        1 FETCH_ACCESS   2 FETCH_PAGE    3 FETCH_MISALIGNED
@@ -114,46 +131,86 @@ RV64 映射要点（证明覆盖性，非完整表）：
 16 ASYNC_BUS  17 INTERRUPT     18 DEBUG        19 ASSIST
 ```
 
-ISA 插件负责分类→架构 cause 值映射（RV: mcause 数值；m68k: exception vector
-number）。现状 mcause 数值硬编码散落点清单见 recon rtu-lsu-cp0 §3，是
-Pass 7 的替换对象。
+约定：**illegal 只由 macro.exception_class 表达**（无 µop 或 1 个零操作数
+ILLEGAL µop）；exception detail（mtval、原始指令位、m68k SSW frame）走
+isa_meta 旁表。插件负责分类→架构 cause 映射。
 
 ## 5. control_flow_kind
 
 ```
 0 SEQ   1 COND_BR   2 JMP      3 CALL     4 RET
 5 LOOP  6 DELAY_SLOT 7 ERET    8 TRAP     9 INDIRECT_BR
+10 INDIRECT_CALL（RAS 提示区分）
 ```
 
-BIU/BJU 预测与 ROB 的 next_pc 语义按 kind 驱动，替代现状
-`IS_BJU → pc_offset=0` 的特判（`ct_idu_is_dp.v:2359-2361`）。
+## 6. first/last/group_seq 与 legacy 的映射（oracle S5 修正）
 
-## 6. fu_capability（dispatch 用，Generator 编译为端口掩码）
+- `IR_SPLIT` = 「还有后续 piece」，`IR_SPLIT_LAST = !IR_SPLIT` **仅 split 流内
+  有效**；普通指令根本不置 SPLIT_LAST。因此 shadow 断言不得直接比对：
+  普通 macro = 单 µop，first=last=1；split macro：first piece first=1/SPLIT=1，
+  末 piece last=1/SPLIT=0。
+- `IR_SPLIT_NUM` 是向量元数据复用，**不是** group_seq；`IR_IID_PLUS` 是 ROB
+  IID 偏移而非序号。group_seq 由监控逻辑按 macro 边界状态机跟踪。
+- 跨周期 split（AMO aq+rl 5 piece / 2 周期）：macro_t 复制保持、group_seq
+  跨周期连续、flush/kill 后不得有孤儿 continuation。
 
-`{int_add,int_shift,int_mul,int_div,bitfield,flag_write,branch,
-load,store_addr,store_data,floating,vector}` —— 12 bit 预算。
-发射队列选择由「指令类别路由」（现状 INST_TYPE one-hot）改为
-「能力匹配」，但 **Generator 把能力集合编译进静态路由逻辑**，
-不做周期动态匹配。
+## 7. Legacy 伪指令编码表（Pass 1 适配器必须显式映射）
 
-## 7. 对现状关键问题的映射答案
+| 伪编码 | 来源 | µop 语义 |
+|---|---|---|
+| `7'b0011111` pseudo-auipc | split_short type0（JAL/JALR link piece） | INT_ALU/ADD + pc_src（写 link 寄存器） |
+| `32'h0ff0000f` 合成 fence | split_long AMO/fence 展开 | BARRIER/FENCE（ordering 属性） |
+| `32'h01b0000b` 合成 sync | fence 展开（csky sync） | BARRIER/DRAIN |
+| AMO 原 opcode 复用（lr/sc/amoload/amoalu/amostore） | split_long，仅靠 INST_TYPE/角色区分 | 按 role 映射 LOAD.excl/INT_ALU op/STORE.excl |
 
-| recon 发现的问题 | µISA 方案 |
-|---|---|
-| opcode 穿透到执行单元（5 次重译码） | function_id/immediate 在 ID 一次译码；Pass 2 切换 RF consumer |
-| PC_OFFSET 只支持 16/32bit（halfword 3-bit） | macro_t.inst_len 字节长度 + control_flow_kind；Pass 3 替换 ROB PC 重建 |
-| bju_inc_pc 只能 +2/+4 | 同上 |
-| x0 硬wired + reg32 特例 | RegisterModel 插件声明 zero-reg 语义与 temp 窗口；Pass 2/3 参数化 |
-| AMO 伪造 fence 指令 | ordering 属性化；第一版仍可映射为 BARRIER µop 保持语义 |
-| LE 硬连 | memory_op_t.endian；Pass 6 |
-| 异常槽 expt_vec 4-bit + mcause 硬编码 | exception_class 抽象 + 插件映射；Pass 7 |
-| vector 元数据穿透全线 | isa_meta_ref 旁表；RVV 插件自理 |
+## 8. x0 与隐式操作数规则（oracle 裁定）
 
-## 8. 开放问题（oracle 评审输入）
+- dst.valid = **架构写意图 AND 非零寄存器**（RV：`IR_DST_VLD && !IR_DST_X0`），
+  压缩/32-bit 的 legacy vld 怪癖统一canonical化。
+- x0 作为**源**保持 explicit valid（class=INT index=0），由 RegisterModel
+  映射常量零；不用 valid=0 表示零。
+- 隐式操作数必须显式化或标 attribute：PC（pc_src 位）；未来 m68k SP/x86
+  rsp/rdx:rax 由各自插件 lower 为显式 src/dst 或进 isa_meta——否则 rename
+  依赖分析会漏。
 
-1. immediate_ref 16 bit 是否够 RV64 最宽场景（64-bit 立即数经 pool）？pool 索引与内联如何复用该字段？
-2. flags 域宽度：m68k XNZVC 5 bit + x86 6+ bit；flag_src/dst 用组 id 还是位掩码？
-3. temp 寄存器窗口：每 macro 几个？（现 reg32 只有 1 个；REP MOVS/vectorsplit 需要更多）是否独立 reg_class？
-4. operand_size 2 bit 只到 64；vector/fp80 如何编码（走 attributes？）
-5. shadow 一致性断言的具体策略：哪些信号可逐拍比对（inst_type vs op_class 映射），哪些只能终态比对？
-6. Pass 1 shadow 的物理实现：ID 内新增打包逻辑 + 旁路寄存器链 vs 复用 IR 字未用位？（178→271 有空位可蹭，但污染 legacy 布局，倾向独立链）
+## 9. PC 作为隐式操作数（recon 补充发现）
+
+C910 的 AUIPC 不在译码期拿 PC：SPECIAL 单元从 `bju_special_pc[39:0]` 读
+（`ct_iu_special.v:301-363`），分支/auipc 在 dispatch 时经
+`iu_idu_pcfifo_dis_inst*_pid` 分配 pcfifo 条目。IR_PC 仅是 15-bit 偏移
+（LSU 用）。µISA 化保留此结构：logical_uop 用 `pc_src` 标记需求，
+全宽 PC 继续走 pcfifo/Macro Table 旁路。Pass 3 定稿变长 ISA 顺序 PC 机制。
+
+## 10. 验证策略（oracle 修正版）
+
+**Lane A 单元差分 = 正确性引擎与硬门**：
+- 比较对象：adapter vs Python golden（权威）+ legacy pipe0/1/2/3/**4**
+  decoder（等价参考，含 pipe4！）。pipe6/7 FP/向量 Pass 1 标记 UNSUPPORTED
+  并断言约定，不留未验证暗区。
+- 激励：全 RV64IMAC 形式 + T-HEAD 自定义 + 压缩形式（高 16 位垃圾扰动）+
+  **全部 split/fence 伪指令流** + decode_ctx 变体（fs/frm/cskyee/vill）+
+  约束随机非法/HINT 编码 + split 组装配（JAL 拆分、AMO 1–5 piece 跨周期、
+  fence 展开）。
+- x-aware：legacy decoder 非法时输出 `{N{1'bx}}`，用 iverilog 4-state 比对
+  或将 x 作 wildcard；golden 覆盖非法检测（在 ID 而非 RF）。
+- 白名单分类计数：(a) 表示法差异（raw vs shifted imm 等）；(b) adapter bug；
+  (c) legacy bug/lossy。零未解释 mismatch 才算过门。
+
+**Lane B 集成 = 结构证明（非语义证明）**：
+- shadow 仅证：valid/stall/kill 对齐、槽位数、canonical src/dst 一致性、
+  class↔INST_TYPE 映射、len/pc_off、grouping/seq/macro_t 一致性、imm 结构
+  不变量；baseline 不回归。
+- 不可证：function_id/立即数值/异常 detail/PC 重建/ROB 语义（属 Lane A
+  或 Pass 2 cutover 后的执行测试）。
+- **可观测性**：Verilator 会 DCE 零消费 shadow 链——必须经 monitor 模块/
+  debug 端口导出或 public 标注，否则断言看到的可能是空。
+- shadow 链规模：Pass 1 仅 ID→IR（≈0.75–0.9 kFF），贯穿 IS 留待 Pass 2
+  骨架需要时。
+- baseline 只有 2 用例是地板而非套件——Pass 2 cutover 前必须扩充
+  （csr/MMU/exception/ISA_FP 等）为 floor suite。
+
+## 11. 迁移顺序建议（oracle Q4 采纳）
+
+Lane A + golden + 扩充 floor suite 完成后，Pass 2 **逐 pipe 增量 cutover**
+（A/B trace 比对），不做一次性后端大翻转；shadow 作为结构/布线检查器
+随 cutover 逐 pipe 退役。
