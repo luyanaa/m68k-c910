@@ -1,0 +1,42 @@
+#!/bin/bash
+# Toolchain shim mapping the T-HEAD bare-metal toolchain invocation used by
+# smart_run/tests/lib/Makefile onto Debian riscv64-linux-gnu-gcc.
+#
+# - -march=rv64imafdc[v]xtheadc -> rv64gc (base ISA used by baseline cases)
+# - drop -mtune=c910 and --specs=nano.specs (T-HEAD-specific / newlib only)
+# - -fno-pic -fno-pie so `la` and C address materialization do not emit GOT
+#   relocations that the smart linker script / hex extraction would omit
+# - link: -nostdlib -no-pie (custom crt0 + tiny printf/fputc, no glibc)
+#
+# T-HEAD CSR names, `sync`, and XTheadMemIdx store mnemonics are handled by
+# ci/baseline/preprocess_asm.py on the staged copies in smart_run/work.
+
+set -euo pipefail
+
+args=()
+for a in "$@"; do
+  case "$a" in
+    -march=rv64imafdcxtheadc|-march=rv64imafdcvxtheadc|-march=rv64gcxtheadc)
+      args+=("-march=rv64gc")
+      ;;
+    -march=rv64imafdcxtheadc*-*)
+      args+=("-march=rv64gc")
+      ;;
+    -mtune=c910|-mtune=c920|--specs=nano.specs|-lc|-lm)
+      ;;
+    *)
+      args+=("$a")
+      ;;
+  esac
+done
+
+link_mode=0
+for a in "$@"; do
+  if [ "$a" = "-c" ]; then link_mode=-1; break; fi
+  if [ "$a" = "-Tlinker.lcf" ] || [ "$a" = "-nostartfiles" ]; then link_mode=1; fi
+done
+if [ "$link_mode" = 1 ]; then
+  args=("-nostdlib" "-no-pie" "${args[@]}")
+fi
+
+exec riscv64-linux-gnu-gcc -fno-pic -fno-pie "${args[@]}"

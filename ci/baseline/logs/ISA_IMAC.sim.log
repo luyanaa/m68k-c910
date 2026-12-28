@@ -1,0 +1,8 @@
+	********* Init Program *********
+	********* Wipe memory to 0 *********
+	********* Read program *********
+	********* Load program to memory *********
+**********************************************
+*    simulation finished successfully        *
+**********************************************
+- ../logical/tb/tb_verilator.v:315: Verilog $finish
