@@ -1,0 +1,27 @@
+# --- build artifacts (generated, never commit) ---
+*.vvp
+obj_dir/
+**/obj_dir/
+ci/**/obj_dir/
+
+# verilator/case build noise logs (evidence = *.sim.log / *.report / *.exitcode)
+**/logs/**/sim_build*.log
+**/logs/**/case_build*.log
+**/logs/**/trace_build*.log
+**/logs/**/trace_case_build*.log
+
+# simulation output dirs (untracked runtime state)
+ci/p2a/logs/
+p2b_runs/
+smart_run/work/
+gentmp/
+*.log.tmp
+
+# lane A harness generated I/O (big; regenerable; tracked copies via LFS when needed)
+*.jsonl
+vectors.hex
+
+# misc
+__pycache__/
+.slim/deepwork/
+.b1tmp_*/
