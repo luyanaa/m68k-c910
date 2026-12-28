@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+# uISA field/enumeration table — single source of truth.
+# Generates: Verilog-2001 bitfield macro include, Verilator SV view (later),
+# Python golden-model offsets. See doc/arch/uop-spec.md v0.2 for rationale.
+#
+# Pass 1 scope: scalar RV64IMAC + T-Head custom + compressed + legacy
+# pseudo-opcodes. FP/vector execution functions are UNSUPPORTED in Pass 1
+# (ext_func reserved, must carry zero).
+
+# ---------------------------------------------------------------------------
+# reg_class[3:0]
+# ---------------------------------------------------------------------------
+REG_CLASS = {
+    "INT":      0,   # integer architectural registers
+    "FP":       1,   # floating-point architectural registers
+    "VEC":      2,   # vector architectural registers (also RVV v0 mask via pred operands)
+    "TEMP_INT": 3,   # per-macro temporary window, integer
+    "TEMP_FP":  4,
+    "TEMP_VEC": 5,
+    "FLAGS":    6,   # condition-code group (m68k CCR / x86 RFLAGS); RV64: unused
+    "PRED":     7,   # NWISA predicate registers
+    "EREG":     8,   # C910 ereg legacy class (move/merge elimination bookkeeping)
+    # 9..15 reserved
+}
+REG_CLASS_W = 4
+REG_INDEX_W = 6
+
+# ---------------------------------------------------------------------------
+# op_class[4:0]  (uop-spec §2, oracle-revised)
+# ---------------------------------------------------------------------------
+OP_CLASS = {
+    "INT_ALU":    0,
+    "INT_SHIFT":  1,
+    "INT_MUL":    2,
+    "INT_DIV":    3,
+    "BITFIELD":   4,
+    "CMP_TEST":   5,   # flag/predicate-only compare-test; writes no GPR
+    "SEL_CMOV":   6,
+    "LEA_AGU":    7,
+    "LOAD":       8,
+    "STORE_ADDR": 9,
+    "STORE_DATA": 10,
+    "ATOMIC":     11,  # reserved: future single-uop LSU atomic; RV64 uses expansion
+    "BRANCH":     12,
+    "BARRIER":    13,
+    "SYSTEM":     14,
+    "FP":         15,
+    "VECTOR":     16,
+    "PRED_OP":    17,  # reserved for NWISA predicate-logic ops
+    # 18..30 reserved
+    "ILLEGAL":    31,
+}
+OP_CLASS_W = 5
+
+# ---------------------------------------------------------------------------
+# function_id[7:0] — canonical ISA-neutral scalar namespace.
+# Sub-namespaced per op_class: high 3 bits mirror op_class group loosely but
+# the table below is the single authority. Never copy T-Head pipe-local
+# func/eu_sel values here.
+# ---------------------------------------------------------------------------
+FN = {
+    # INT_ALU (0x00-0x1F)
+    "ADD":      0x00, "SUB": 0x01, "SLT": 0x02, "SLTU": 0x03,
+    "AND":      0x04, "OR":  0x05, "XOR":  0x06, "MOV":  0x07,
+    "LUI":      0x08,  # immediate materialization (imm already shifted)
+    "MAX":      0x09, "MAXU": 0x0A, "MIN": 0x0B, "MINU": 0x0C,
+    "ADDSL":    0x0D,  # T-Head: rd = rs1 + (rs2 << imm2)
+    "TST":      0x0E,  # T-Head: bit test of rs1 by rs2 -> 0/1
+    "TSTNBZ":   0x0F,  # T-Head: test not-zero byte
+    "FF1":      0x10,  # T-Head: find first one
+    "REV":      0x11,  # T-Head: byte reverse
+    "MVNEZ":    0x12, "MVEQZ": 0x13,  # T-Head conditional moves (2-src+predicate-free form)
+    "SWAP":     0x14,  # exchange (atomic swap ALU semantics; x86 xchg/m68k exg family)
+    "FF0":      0x15,  # find first zero
+    # INT_SHIFT (0x20-0x2F)
+    "LSL": 0x20, "LSR": 0x21, "ASR": 0x22, "ROTR": 0x23,
+    # BITFIELD (0x30-0x3F)
+    "EXT":  0x30,  # T-Head: extract bitfield, width in imm (ext_offset semantics)
+    "EXTU": 0x31,  # zero-extending extract
+    # INT_MUL (0x40-0x4F) — mult_func consolidated
+    "MUL":    0x40, "MULH":   0x41, "MULHU": 0x42, "MULHSU": 0x43,
+    "MULW":   0x44, "MULHW":  0x45, "MULHWU": 0x46,   # T-Head word forms
+    # INT_DIV (0x50-0x5F)
+    "DIV":  0x50, "DIVU": 0x51, "REM": 0x52, "REMU": 0x53,
+    "DIVW": 0x54, "DIVUW": 0x55, "REMW": 0x56, "REMUW": 0x57,
+    # CMP_TEST (0x60-0x6F) — flag/predicate-only; unused in RV64 scalar
+    # SEL_CMOV (0x70-0x7F) — generic conditional select; cond in attributes/imm
+    "CSEL": 0x70,
+    # LEA_AGU (0x80-0x8F)
+    "LEA":  0x80,  # base + scaled index + disp (scaling in imm)
+    # LOAD (0x90-0x9F) — size in operand_size, sign in result_mode
+    "LD":       0x90,
+    "LD_EXCL":  0x91,  # load-exclusive / LR piece
+    # STORE_ADDR/STORE_DATA (0xA0-0xAF)
+    "ST":       0xA0,
+    "ST_EXCL":  0xA1,  # store-exclusive / SC piece (writes success flag/dst)
+    # BRANCH (0xB0-0xBF) — condition in low function bits
+    "BRCC":  0xB0,   # cond code in attributes[3:0] (see COND_*)
+    "JMP":   0xB1, "CALL": 0xB2, "RET": 0xB3, "JMPR": 0xB4, "CALLR": 0xB5,
+    # BARRIER (0xC0-0xCF)
+    "FENCE":     0xC0,   # ordering attributes in imm/attributes
+    "FENCE_I":   0xC1,
+    "SFENCE":    0xC2,
+    "DRAIN":     0xC3,   # csky sync family
+    "CACHEOP":   0xC4,   # csky dcache/icache/l2cache ops; detail in ext_func
+    # SYSTEM (0xD0-0xDF)
+    "ECALL":  0xD0, "EBREAK": 0xD1, "MRET": 0xD2, "SRET": 0xD3,
+    "WFI":    0xD4,
+    "CSR_RW": 0xD5, "CSR_RS": 0xD6, "CSR_RC": 0xD7,  # csr addr in imm[11:0]
+    # ILLEGAL
+    "ILLEGAL_OP": 0xFF,
+}
+FUNCTION_ID_W = 8
+
+# condition codes for BRCC (attributes[3:0]); also usable by SEL_CMOV later
+COND = {
+    "EQ": 0, "NE": 1, "LT": 2, "GE": 3, "LTU": 4, "GEU": 5,
+    # 6..13 reserved for m68k/x86 condition spaces
+    "AL": 14, "NV": 15,
+}
+
+# attributes[11:0] bit assignment (adjudicated 2026-12-29, pass1-adjudication.md):
+#   [3:0] BRCC/SEL cond code
+#   [4]   AQ (AMO/LR/SC) or CACHE_SHARE (BARRIER)
+#   [5]   RL (AMO/LR/SC) or CACHE_FLUSH (BARRIER)
+#   [6]   indexed-load ur low-32 zero-extend
+#   [7]   UNSUPPORTED semantic flag (FP/VECTOR in pass 1)
+#   [8]   CACHE_MMU (BARRIER/CACHEOP)
+#   [9]   CSR_IMM (csr immediate form: zimm in imm[16:12], src0 field ignored)
+#   [11:10] reserved
+
+# ---------------------------------------------------------------------------
+# control_flow_kind[3:0] / commit_kind[2:0] / exception_class[5:0]
+# ---------------------------------------------------------------------------
+CF_KIND = {
+    "SEQ": 0, "COND_BR": 1, "JMP": 2, "CALL": 3, "RET": 4,
+    "LOOP": 5, "DELAY_SLOT": 6, "ERET": 7, "TRAP": 8,
+    "INDIRECT_BR": 9, "INDIRECT_CALL": 10,
+}
+COMMIT_KIND = {
+    "NORMAL": 0, "GROUP": 1, "PROGRESS": 2, "SERIAL": 3,
+    "ATOMIC": 4, "ASSIST": 5, "DELAYED_CF": 6,
+}
+EXC_CLASS = {
+    "NONE": 0, "FETCH_ACCESS": 1, "FETCH_PAGE": 2, "FETCH_MISALIGNED": 3,
+    "ILLEGAL": 4, "PRIVILEGE": 5, "ECALL": 6, "EBREAK": 7,
+    "LOAD_ACCESS": 8, "LOAD_PAGE": 9, "LOAD_MISALIGN": 10,
+    "STORE_ACCESS": 12, "STORE_PAGE": 13, "STORE_MISALIGN": 14,
+    "ASYNC_BUS": 16, "INTERRUPT": 17, "DEBUG": 18, "ASSIST": 19,
+}
+
+# ---------------------------------------------------------------------------
+# operand_size[3:0] / result_mode[3:0] / imm_kind[1:0]
+# ---------------------------------------------------------------------------
+OPERAND_SIZE = {
+    "B8": 0, "B16": 1, "B32": 2, "B64": 3,
+    "B128": 4, "B256": 5, "B512": 6, "B80": 7, "B96": 8,
+}
+RESULT_MODE = {
+    "NONE":    0,  # natural width result
+    "SEXT":    1,  # sign-extend to 64
+    "ZEXT":    2,  # zero-extend to 64
+    "W32":     3,  # RV-style word op: low 32 bits, sign-extended to 64
+    "MERGE8":  4,  # partial-register merge byte (m68k future)
+    "MERGE16": 5,
+    "MERGE32": 6,
+    "SAT":     7,  # saturating
+}
+IMM_KIND = {"NONE": 0, "INLINE": 1, "POOL": 2}
+
+# ---------------------------------------------------------------------------
+# logical_uop_t field layout (uop-spec §1.2) — (name, width).
+# Order = packing order, LSB first. Generator computes offsets.
+# ---------------------------------------------------------------------------
+def _regref(prefix):
+    return [(prefix + "_class", REG_CLASS_W),
+            (prefix + "_idx",   REG_INDEX_W),
+            (prefix + "_vld",   1)]
+
+LUOP_FIELDS = (
+    [("op_class",      OP_CLASS_W),
+     ("function_id",   FUNCTION_ID_W),
+     ("ext_func",      16)]
+    + _regref("src0") + _regref("src1") + _regref("src2") + _regref("dst")
+    + _regref("pred_src") + _regref("pred_dst")
+    + [("operand_size",  4),
+       ("result_mode",   4),
+       ("imm",           32),
+       ("imm_kind",      2),
+       ("pc_src",        1),
+       ("macro_ref",     4),
+       ("group_seq",     6),
+       ("first",         1),
+       ("last",          1),
+       ("attributes",    12)]
+)
+
+# macro_t layout (uop-spec §1.1)
+MACRO_FIELDS = [
+    ("pc_off",          15),
+    ("inst_len",         5),
+    ("exception_class",  6),
+    ("exception_valid",  1),
+    ("serial_before",    1),
+    ("serial_after",     1),
+    ("privileged",       1),
+    ("assist",           1),
+    ("restartable",      1),
+    ("commit_kind",      3),
+    ("control_flow_kind",4),
+    ("isa_meta_ref",     8),
+]
+
+def layout(fields):
+    off, out = 0, {}
+    for name, w in fields:
+        out[name] = (off, w)
+        off += w
+    return out, off
+
+LUOP_LAYOUT, LUOP_WIDTH = layout(LUOP_FIELDS)
+MACRO_LAYOUT, MACRO_WIDTH = layout(MACRO_FIELDS)
+
+if __name__ == "__main__":
+    print(f"LUOP_WIDTH  = {LUOP_WIDTH}")
+    print(f"MACRO_WIDTH = {MACRO_WIDTH}")
+    for n, (o, w) in LUOP_LAYOUT.items():
+        print(f"  luop.{n:16s} [{o+w-1}:{o}] ({w})")

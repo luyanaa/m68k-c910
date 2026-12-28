@@ -57,9 +57,12 @@
 `define UISA_FN_REV                  17
 `define UISA_FN_MVNEZ                18
 `define UISA_FN_MVEQZ                19
+`define UISA_FN_SWAP                 20
+`define UISA_FN_FF0                  21
 `define UISA_FN_LSL                  32
 `define UISA_FN_LSR                  33
 `define UISA_FN_ASR                  34
+`define UISA_FN_ROTR                 35
 `define UISA_FN_EXT                  48
 `define UISA_FN_EXTU                 49
 `define UISA_FN_MUL                  64
@@ -181,7 +184,7 @@
 `define UISA_IK_POOL                 2
 
 // ---- logical_uop_t layout (LSB-first packing order) ----
-`define UISA_LUOP_WIDTH               158
+`define UISA_LUOP_WIDTH               162
 `define UISA_LUOP_OP_CLASS           4:0
 `define UISA_LUOP_OP_CLASS_HI                     4
 `define UISA_LUOP_OP_CLASS_LO                     0
@@ -302,10 +305,10 @@
 `define UISA_LUOP_LAST_HI                     149
 `define UISA_LUOP_LAST_LO                     149
 `define UISA_LUOP_LAST_W                      1
-`define UISA_LUOP_ATTRIBUTES         157:150
-`define UISA_LUOP_ATTRIBUTES_HI                     157
+`define UISA_LUOP_ATTRIBUTES         161:150
+`define UISA_LUOP_ATTRIBUTES_HI                     161
 `define UISA_LUOP_ATTRIBUTES_LO                     150
-`define UISA_LUOP_ATTRIBUTES_W                      8
+`define UISA_LUOP_ATTRIBUTES_W                      12
 
 // ---- macro_t layout ----
 `define UISA_MACRO_WIDTH               47

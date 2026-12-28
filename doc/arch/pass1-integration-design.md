@@ -73,3 +73,14 @@ ct_idu_uop_mon (core/rtl, 新)                 ← 结构断言 + 计数器 + $d
 slot 信号名、IR 边界寄存器位置、clock-enable/flush 信号名），4 slot 与
 legacy 的对应关系，以及 vendor 改动清单预估（哪些文件加哪些 tap）。
 写代码前由我过目。
+
+## 7. 已核验事实（orchestrator 预查，2026-12-29）
+
+- **post-split IR 字是 ID 模块的输出端口**：`dp_id_pipedown_inst0..3_data[177:0]`
+  （`ct_idu_id_dp.v:138-141`）。这意味着 shadow 逻辑可以**在 IDU 顶层
+  （id/ir 互连层）实例化为全新模块**，vendor 侵入最小化 = 一处 `` `ifdef``
+  实例化 + 连线，不需要在 id_dp 内部做手术。lane B 应优先评估此方案。
+- decode context（cp0_idu_fs/frm/vill/cskyee）为 IDU 输入端口
+  （`ct_idu_id_dp.v:84-88` 经 id_dp 内部消耗），顶层应同样可得——lane B 核实。
+- IR 边界寄存器的确切位置（pipedown 在 id 内打拍还是 ir 输入打拍）与
+  clock-enable/flush 信号名待 lane B 定稿。

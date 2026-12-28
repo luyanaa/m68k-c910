@@ -29,7 +29,7 @@ split/microcode 直接产 µop 是 Pass 2+ 的目标态；Pass 1 把 legacy 伪�
 
 ## 1. 数据结构
 
-### 1.1 macro_t（冷路径，Decode→Commit；46 bit + PC 旁置）
+### 1.1 macro_t（冷路径，Decode→Commit；47 bit + PC 旁置）
 
 | 字段 | 位宽 | 说明 |
 |---|---|---|
@@ -45,7 +45,7 @@ split/microcode 直接产 µop 是 Pass 2+ 的目标态；Pass 1 把 legacy 伪�
 | control_flow_kind | 4 | §5 |
 | isa_meta_ref | 8 | ISA 元数据旁表索引（含原始指令位流入口——mtval/debug 必需） |
 
-合计 46 bit（修正 v0.1 的 ≈40 错误）。
+合计 47 bit（修正 v0.1 的 ≈40/46 两处错误；机器可读事实源为 core/generator/uisa_spec.py）。
 README §3.1 的 `sequential_pc/context_id/fetch_tag` 与本文差异**待 Pass 3
 定稿**（全宽 PC/上下文 id 的归属：macro_t vs pcfifo/Macro Table 旁表）。
 

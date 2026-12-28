@@ -33,7 +33,7 @@ module ct_idu_uop_rv64 (
   // ---- decode context ----
   cp0_idu_fs[1:0], cp0_idu_frm[2:0], cp0_idu_vill, cp0_idu_cskyee,
   // ---- outputs ----
-  luop[157:0],           // uisa_defs.v 位域布局，纯组合
+  luop[161:0],           // uisa_defs.v 位域布局，纯组合
   cf_kind[3:0], exc_class[5:0], exc_vld, privileged,
   serial_before, serial_after, inst_len[4:0]  // macro 语义旁带（packer 用）
 );
