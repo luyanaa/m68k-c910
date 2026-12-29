@@ -83,6 +83,16 @@ BJU 侧使用事实（仅文档，不影响 mapper）：分支用 `offset[20:1]`
 （`ct_iu_bju.v:698-699`）——**JALR imm[0] 可为 1**，测试必须覆盖。
 c.jr/c.jalr 的 canonical imm=0，恒等式自动成立。
 
+### 4.2a 已知良性分歧（裁决 2026-12-29，源自 B2 穷举证据）
+
+legacy pipe2 decoder 的压缩形态 casez 为 10-bit 视图（省略 op[4:2]），
+`1000??_??10`/`1001??_??10` 会把 **c.mv/保留 c.jr、c.add/c.ebreak** 等
+非法/非分支编码别名成 `func=0x80`；canonical 路径正确给出 func=0。
+这些编码**永远不会合法路由进 BIQ**（ID 译码即标 ILLEGAL/非 BJU），
+故分歧不可观测、detector 永不触发——裁决为**接受分歧**，不重引入
+opcode 依赖去复制 legacy 别名行为。非分支 legacy offset 的 X/定义行为
+同理仅对 canonical BRANCH 载荷有比对意义（B2 NOTES 有逐条证据）。
+
 ### 4.3 退役条件（写入注释）
 
 mapper 是过渡产物：BJU 重编码为 canonical 接口时（Pass 5 或显式跟进）删除；
@@ -124,6 +134,12 @@ module ct_idu_uop_p2det(
   端口）：B1 在检查点就近写内联 `ifdef` 断言块，每处自计数+
   `$display("UISA_P2PAIR VIOLATION site=<is_mux|entry|bypass|issue|freeze> ...")`+
   final 行 `UISA_P2PAIR FINAL site=<name> errors=<n>`。多处并存，B3 逐行解析。
+- **path_cov 裁决（2026-12-29）**：p2det 端口无法观测 bypass/entry/replay
+  （BIQ 内部信号），p2det 的 path_cov 恒 0 为设计使然；路径覆盖证据改由
+  B1 pairing 站点（`UISA_P2PAIR FINAL site=bypass|entry|issue|freeze` 各行
+  errors 与覆盖存在性）+ B1 在 BIQ 内加的 replay 覆盖计数承担。B3 的
+  硬门相应改为：form_cov 必达位>0 + pairing 各站点行存在且 errors=0 +
+  replay 覆盖计数>0。
 - 覆盖分类：p2det 内部用 legacy_opcode[1:0]/[15:10] 等区分压缩形态，用
   uop_func/cond 区分条件形态——分类表 B2 实现时对照 §4.1 与
   `ct_idu_rf_pipe2_decd.v:120-166` 形态表；link-piece 识别=
@@ -139,7 +155,10 @@ module ct_idu_uop_p2det(
 - 比对对象（两模式同）：**mux 后最终 BJU 去向的 func/offset** vs legacy
   pipe2 decoder 输出；并行模式附加比对 mapper 原始输出 vs legacy（定位 mux 故障）。
 - 门控：仅当寄存的 issue-valid（`ctrl_rf_pipe2_inst_vld`，`ct_idu_rf_ctrl.v:905-912`
-  区域）为真时比对；`rtu_idu_flush_fe/is` 清 detector 状态；不比对陈旧寄存数据。
+  区域）为真时比对；flush **组合掩蔽**比对使能（`cmp_en = issue_vld & ~flush`），
+  **不复位计数器**——计数器是跨全程的累积证据，复位会让测试末尾读不到真值
+  （裁决修订：原「清 detector 状态」表述作废；valid 本身 flush 清零已保证
+  不比对陈旧数据，B2 实现与 MUTATION FLUSH_GATE PASS 证据为准）。
 - 计数器（必须导出到 testbench 可见层次+`$display` final 报告，防 DCE）：
   error_count、compare_count、type_violation_count、per-form 覆盖位图
   （beq/bne/blt/bge/bltu/bgeu/jal/jalr/c.j/c.beqz/c.bnez/c.jr/c.jalr/link-piece
@@ -160,11 +179,13 @@ module ct_idu_uop_p2det(
 - **B1 结构**：§3 全部 + U2 断言 + S1 队列压力测试资产。写范围：vendor
   `ct_idu_is_dp.v`/`ct_idu_is_biq.v`/`ct_idu_is_biq_entry.v`/`ct_idu_rf_dp.v`/
   `ct_idu_top.v`（+ir/is staging 涉及文件，动工前先报清单）+ 本目录文档更新。
-- **B2 译码面**：§4 mapper + §5 mux/detector + U1 穷举等价（mapper vs legacy
+- **B2 译码面**：§4 mapper（已由 orchestrator 按 §4.1/§4.2 直写，B2 负责证伪）
+  + §5 detector 模块内部 + U1 穷举等价（mapper vs legacy
   decoder，全合法分支编码+压缩高位扰动+JALR bit0+LINK_JMP+边界偏移+非法输入）
-  + S3 mutation + S5 自包含（tie-off 实验证明）。写范围：`core/rtl/`（mapper、
-  detector、packer 投影逻辑）、`core/tb/` 自有 harness、`core/generator/`。
-  packer 投影（luop→57bit 装配）归 B2——纯字段抽取组合逻辑，与 B1 传输无重叠。
+  + S3 mutation + S5 自包含（tie-off 实验证明）。写范围：`core/rtl/ct_idu_uop_p2det.v`、
+  `core/tb/` 自有 harness、`core/generator/`。不改 packer——无 packer 投影步骤，
+  载荷抽取是 B1 在 ct_idu_top ifdef 内对 luop 总线的纯连线切片（字段名稳定，
+  宏取自 uisa_defs.v）。
 - **B3 验证**：S2/S4/S6 + trace 比对 + 报告。写范围 `ci/`、`core/tb` 部分。
 - 依赖：B1/B2 可并行（接口=本文 §1/§3/§5 已冻结）；汇流点在 rf_dp ifdef 块——
   B2 的 mux/detector 例化依赖 B1 的 RF 寄存载荷就位，integration 冲突由我先
