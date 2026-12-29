@@ -44,7 +44,7 @@ cp "$SMART/tests/lib/Makefile" "$SMART/tests/lib/crt0.s" \
    "$SMART/tests/lib/core_init.h" "$SMART/tests/lib/core_lsu.s" \
    "$SMART/tests/lib/linker.lcf" "$dir"/
 cp "$SMART/tests/lib/clib/fputc.c" "$SMART/tests/lib/newlib_wrap/printf.c" "$dir"/
-python3 "$ROOT/ci/p2a/preprocess_asm.py" "$dir"/*.s > "$LOGDIR/trace_case_build.log" 2>&1 || {
+python3 "$ROOT/ci/floor/preprocess_asm.py" "$dir"/*.s > "$LOGDIR/trace_case_build.log" 2>&1 || {
   echo "[trace] preprocess failed" >&2; exit 1; }
 if ! ( cd "$dir" && make -s all CPU_ARCH_FLAG_0=c910 ENDIAN_MODE=little-endian \
          CASENAME=hello_world FILE=hello_world ) >> "$LOGDIR/trace_case_build.log" 2>&1; then

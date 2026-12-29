@@ -5479,13 +5479,16 @@ assign uisa_p2_ismux_exp1[56:0] =
                                                         is_inst3_read_p2x[56:0];
 assign uisa_p2_ismux_clr = rtu_idu_flush_fe || rtu_idu_flush_is;
 assign uisa_p2_ismux_bad = !uisa_p2_ismux_clr && (
-        (ctrl_biq_create0_dp_en && (is_biq_create0_p2x[56:0] != uisa_p2_ismux_exp0[56:0]))
-     || (ctrl_biq_create1_dp_en && (is_biq_create1_p2x[56:0] != uisa_p2_ismux_exp1[56:0])));
+        (ctrl_biq_create0_dp_en && (is_biq_create0_p2x[56:0] !== uisa_p2_ismux_exp0[56:0]))
+     || (ctrl_biq_create1_dp_en && (is_biq_create1_p2x[56:0] !== uisa_p2_ismux_exp1[56:0])));
 
+reg [31:0] uisa_p2pair_ismux_count;
 always @(posedge forever_cpuclk or negedge cpurst_b)
 begin
-  if(!cpurst_b)
-    uisa_p2pair_ismux_err[31:0] <= 32'b0;
+  if(!cpurst_b) begin
+    uisa_p2pair_ismux_err[31:0]   <= 32'b0;
+    uisa_p2pair_ismux_count[31:0] <= 32'b0;
+  end
   else if(uisa_p2_ismux_bad) begin
     uisa_p2pair_ismux_err[31:0] <= uisa_p2pair_ismux_err[31:0] + 32'b1;
     if(uisa_p2pair_ismux_err[31:0] < 32'd64)
@@ -5496,10 +5499,13 @@ begin
   end
   else
     uisa_p2pair_ismux_err[31:0] <= uisa_p2pair_ismux_err[31:0];
+  if(!uisa_p2_ismux_clr && (ctrl_biq_create0_dp_en || ctrl_biq_create1_dp_en))
+    uisa_p2pair_ismux_count[31:0] <= uisa_p2pair_ismux_count[31:0] + 32'b1;
 end
 
 final begin
-  $display("UISA_P2PAIR FINAL site=is_mux errors=%0d", uisa_p2pair_ismux_err[31:0]);
+  $display("UISA_P2PAIR FINAL site=is_mux count=%0d errors=%0d",
+           uisa_p2pair_ismux_count[31:0], uisa_p2pair_ismux_err[31:0]);
 end
 `endif
 

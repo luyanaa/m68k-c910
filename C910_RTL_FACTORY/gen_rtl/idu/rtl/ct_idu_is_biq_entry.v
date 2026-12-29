@@ -65,6 +65,10 @@ module ct_idu_is_biq_entry(
 `ifdef UISA_P2
   x_create_p2x,
   x_read_p2x,
+  uisa_p2pair_entry_cnt_o,
+  uisa_p2pair_entry_err_o,
+  uisa_p2pair_freeze_cnt_o,
+  uisa_p2pair_freeze_err_o,
 `endif
   x_vld,
   x_vld_with_frz
@@ -123,6 +127,10 @@ output          x_rdy;
 output  [81:0]  x_read_data;                            
 `ifdef UISA_P2
 output  [56 :0]  x_read_p2x;                             
+output  [31:0]   uisa_p2pair_entry_cnt_o;                
+output  [31:0]   uisa_p2pair_entry_err_o;                
+output  [31:0]   uisa_p2pair_freeze_cnt_o;               
+output  [31:0]   uisa_p2pair_freeze_err_o;               
 `endif
 output          x_vld;                                  
 output          x_vld_with_frz;                         
@@ -138,9 +146,11 @@ reg     [56:0]  p2x;
 reg     [56:0]  uisa_p2pair_entry_prev_p2x;             
 reg             uisa_p2pair_entry_prev_en;              
 reg     [31:0]  uisa_p2pair_entry_err;                  
+reg     [31:0]  uisa_p2pair_entry_count;                
 reg     [56:0]  uisa_p2pair_freeze_prev_p2x;            
 reg             uisa_p2pair_freeze_prev_hold;           
 reg     [31:0]  uisa_p2pair_freeze_err;                 
+reg     [31:0]  uisa_p2pair_freeze_count;               
 `endif
 reg             pcall;                                  
 reg     [4 :0]  pid;                                    
@@ -439,10 +449,11 @@ begin
     uisa_p2pair_entry_prev_en     <= 1'b0;
     uisa_p2pair_entry_prev_p2x    <= 57'b0;
     uisa_p2pair_entry_err[31:0]   <= 32'b0;
+    uisa_p2pair_entry_count[31:0] <= 32'b0;
   end
   else begin
     if(uisa_p2pair_entry_prev_en
-       && (p2x[56:0] != uisa_p2pair_entry_prev_p2x[56:0])) begin
+       && (p2x[56:0] !== uisa_p2pair_entry_prev_p2x[56:0])) begin
       uisa_p2pair_entry_err[31:0] <= uisa_p2pair_entry_err[31:0] + 32'b1;
       if(uisa_p2pair_entry_err[31:0] < 32'd64)
         $display("UISA_P2PAIR VIOLATION site=entry errors=%0d got=%h exp=%h",
@@ -453,6 +464,10 @@ begin
       uisa_p2pair_entry_err[31:0] <= uisa_p2pair_entry_err[31:0];
     uisa_p2pair_entry_prev_en  <= x_create_dp_en;
     uisa_p2pair_entry_prev_p2x <= x_create_p2x[56:0];
+    if(x_create_dp_en)
+      uisa_p2pair_entry_count[31:0] <= uisa_p2pair_entry_count[31:0] + 32'b1;
+    else
+      uisa_p2pair_entry_count[31:0] <= uisa_p2pair_entry_count[31:0];
   end
 end
 
@@ -466,10 +481,11 @@ begin
     uisa_p2pair_freeze_prev_hold <= 1'b0;
     uisa_p2pair_freeze_prev_p2x  <= 57'b0;
     uisa_p2pair_freeze_err[31:0] <= 32'b0;
+    uisa_p2pair_freeze_count[31:0] <= 32'b0;
   end
   else begin
     if(uisa_p2pair_freeze_prev_hold
-       && (p2x[56:0] != uisa_p2pair_freeze_prev_p2x[56:0])) begin
+       && (p2x[56:0] !== uisa_p2pair_freeze_prev_p2x[56:0])) begin
       uisa_p2pair_freeze_err[31:0] <= uisa_p2pair_freeze_err[31:0] + 32'b1;
       if(uisa_p2pair_freeze_err[31:0] < 32'd64)
         $display("UISA_P2PAIR VIOLATION site=freeze errors=%0d got=%h exp=%h",
@@ -481,13 +497,19 @@ begin
     uisa_p2pair_freeze_prev_hold <= frz && !x_create_en && !x_frz_clr
                                     && !x_create_dp_en;
     uisa_p2pair_freeze_prev_p2x  <= x_read_p2x[56:0];
+    if(frz && !x_create_en && !x_create_dp_en)
+      uisa_p2pair_freeze_count[31:0] <= uisa_p2pair_freeze_count[31:0] + 32'b1;
+    else
+      uisa_p2pair_freeze_count[31:0] <= uisa_p2pair_freeze_count[31:0];
   end
 end
 
-final begin
-  $display("UISA_P2PAIR FINAL site=entry errors=%0d", uisa_p2pair_entry_err[31:0]);
-  $display("UISA_P2PAIR FINAL site=freeze errors=%0d", uisa_p2pair_freeze_err[31:0]);
-end
+// oracle spot-review finding 4: no per-instance FINAL lines; counts/errors are
+// exported and aggregated once in ct_idu_is_biq.v (scales to AIQ in Pass 2b).
+assign uisa_p2pair_entry_cnt_o[31:0]  = uisa_p2pair_entry_count[31:0];
+assign uisa_p2pair_entry_err_o[31:0]  = uisa_p2pair_entry_err[31:0];
+assign uisa_p2pair_freeze_cnt_o[31:0] = uisa_p2pair_freeze_count[31:0];
+assign uisa_p2pair_freeze_err_o[31:0] = uisa_p2pair_freeze_err[31:0];
 `endif
 
 //==========================================================

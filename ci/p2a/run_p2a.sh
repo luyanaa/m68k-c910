@@ -55,7 +55,11 @@ case_req_form_mask() {
     p2a_branch_compress) echo 0x1f00   ;; # c.j,c.beqz,c.bnez,c.jr,c.jalr
     p2a_branch_linksplit) echo 0x20c0  ;; # jal,jalr,link-piece
     p2a_biq_fill)        echo 0x73f    ;; # 6 conds + c.j/c.beqz/c.bnez
-    *)                   echo "$REQ_FORM_MASK" ;;
+    # Non-stress cases: no per-case form requirement. Coverage completeness is
+    # a MATRIX property enforced by the aggregate gate (REQ_FORM_MASK across
+    # all cases); individual non-branch cases cannot exercise all 14 forms.
+    # Hard gates (errors=0, type_viol=0, compares>0) still apply per case.
+    *)                   echo 0x0 ;;
   esac
 }
 
@@ -234,7 +238,7 @@ run_one() {
   files=("$dir"/*.s "$dir"/*.S)
   shopt -u nullglob
   if [ "${#files[@]}" -gt 0 ]; then
-    if ! python3 "$ROOT/ci/p2a/preprocess_asm.py" "${files[@]}" > "$buildlog" 2>&1; then
+    if ! python3 "$ROOT/ci/floor/preprocess_asm.py" "${files[@]}" > "$buildlog" 2>&1; then
       printf '%s|%s|FAIL|preprocessor failed (see %s)\n' "$build" "$case" "$buildlog" > "$resultf"
       return
     fi
@@ -280,7 +284,27 @@ run_one() {
 
   if [ "$build" != default ]; then
     local line compares errors typeviol formcov pathcov viol
-    line="$(grep 'UISA_P2DET FINAL' "$simlog" | tail -1 || true)"
+    # Multi-instance aggregation: the tb instantiates duplicated core logic
+    # (each monitor emits one FINAL line per instance; idle duplicates print
+    # zeros). compares/errors/type_viol SUM across instances; coverages OR.
+    line="$( {
+      cmp=0; err=0; tv=0; fc=0; pc=0
+      while IFS= read -r dl; do
+        for tok in $dl; do
+          case "$tok" in
+            compares=*) cmp=$(( cmp + ${tok#compares=} )) ;;
+            errors=*)   err=$(( err + ${tok#errors=} )) ;;
+            type_viol=*) tv=$(( tv + ${tok#type_viol=} )) ;;
+            form_cov=*) fc=$(( fc | 16#${tok#form_cov=} )) ;;
+            path_cov=*) pc=$(( pc | 16#${tok#path_cov=} )) ;;
+          esac
+        done
+      done < <(grep 'UISA_P2DET FINAL' "$simlog" || true)
+      [ "$cmp$err$tv$fc$pc" != "00000" ] || true
+      if grep -q 'UISA_P2DET FINAL' "$simlog"; then
+        printf 'compares=%d errors=%d type_viol=%d form_cov=%08x path_cov=%08x' "$cmp" "$err" "$tv" "$fc" "$pc"
+      fi
+    } )"
     if [ -z "$line" ]; then
       printf '%s|%s|FAIL|report PASS but missing UISA_P2DET FINAL (see %s)\n' \
         "$build" "$case" "$simlog" > "$resultf"

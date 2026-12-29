@@ -117,7 +117,7 @@ should sum per-site error counts across lines.
 4. **p2det flush behavior is owned by B2.** The frozen skeleton in
    `core/rtl/ct_idu_uop_p2det.v` keeps counters cumulative across `flush` and
    only combinationally masks compare-enable, while contract §5 describes
-   `rtu_idu_flush_fe/is` clearing detector state.  B1 only wires the frozen
+   `rtu_idu_flush_fe/is` masking compares combinationally (contract amended 2026-12-29: counters are cumulative evidence, never reset on flush).  B1 only wires the frozen
    `flush` port as contracted and did not modify `core/rtl`.
 5. **`UISA_P2X_WIDTH` and `UISA_LUOP_*` macros require leading backticks**
    (`UISA_DEFS` uses Verilog-2001 macro declarations); the top uses

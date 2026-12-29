@@ -1,0 +1,6 @@
+trace_diff: A RET=1201 WB=2202 | B RET=1201 WB=2200
+RETIRE STREAM MATCH: 1201 records
+WB STREAM DIVERGENCE (informational) at event 0 (pass --wb to enforce)
+  A[0]: cycle=1 pipe=p0 preg=0x7f data=0x4a5acaa65ed8bfdd
+  B[0]: cycle=2092 pipe=p0 preg=0x20 data=0x0000000000400000
+trace_diff: CLEAN

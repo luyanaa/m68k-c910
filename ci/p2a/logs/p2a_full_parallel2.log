@@ -1,0 +1,16 @@
+
+BUILD        CASE                     RESULT               NOTE
+-----        ----                     ------               ----
+p2parallel   p2a_branch_matrix        PASS                 TEST PASS compares=432 errors=0 type_viol=0 form_cov=000020ff path_cov=00000000
+p2parallel   p2a_branch_compress      PASS                 TEST PASS compares=132 errors=0 type_viol=0 form_cov=00003fc3 path_cov=00000000
+p2parallel   p2a_branch_linksplit     PASS                 TEST PASS compares=169 errors=0 type_viol=0 form_cov=000020c3 path_cov=00000000
+p2parallel   p2a_biq_fill             PASS                 TEST PASS compares=566 errors=0 type_viol=0 form_cov=000027ff path_cov=00000000 req=0x6 (satisfied via B1 pairing/replay evidence)
+p2parallel   hello_world              PASS                 TEST PASS compares=957 errors=0 type_viol=0 form_cov=00003f73 path_cov=00000000
+p2parallel   ISA_IMAC                 PASS                 TEST PASS compares=833 errors=0 type_viol=0 form_cov=00003fff path_cov=00000000
+p2parallel   csr                      PASS                 TEST PASS compares=2 errors=0 type_viol=0 form_cov=000020c0 path_cov=00000000
+p2parallel   MMU                      PASS                 TEST PASS compares=4 errors=0 type_viol=0 form_cov=000020c0 path_cov=00000000
+p2parallel   ISA_FP                   PASS                 TEST PASS compares=928 errors=0 type_viol=0 form_cov=000020c3 path_cov=00000000
+p2parallel   ISA_AMO                  PASS                 TEST PASS compares=4476 errors=0 type_viol=0 form_cov=000020fe path_cov=00000000
+p2parallel   ISA_BARRIER              PASS                 TEST PASS compares=8 errors=0 type_viol=0 form_cov=000020c0 path_cov=00000000
+p2parallel   ISA_THEAD                PASS                 TEST PASS compares=547 errors=0 type_viol=0 form_cov=000020c3 path_cov=00000000
+p2parallel   cache_op                 PASS                 TEST PASS compares=5 errors=0 type_viol=0 form_cov=000020c2 path_cov=00000000

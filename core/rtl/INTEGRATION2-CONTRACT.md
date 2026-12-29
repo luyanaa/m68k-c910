@@ -192,3 +192,27 @@ module ct_idu_uop_p2det(
 - 依赖：B1/B2 可并行（接口=本文 §1/§3/§5 已冻结）；汇流点在 rf_dp ifdef 块——
   B2 的 mux/detector 例化依赖 B1 的 RF 寄存载荷就位，integration 冲突由我先
   reconcile 再合验。B3 设施可先行，矩阵回归在 B1+B2 就绪后。
+
+
+## 7. 第二轮修订（2026-12-29，oracle 实现抽审 finding 1-5）
+
+1. **pairing 站点语义重标定**：is_mux/issue/entry/bypass/freeze 各站点的逐拍比较是
+   **实现一致性/布线笔误检查**（same-net 性质，不能独立证明 provenance）——
+   真正的对齐证据链是：B2 穷举等价 + detector 每 issue 终值比对 + trace 比对。
+   冻结格式扩展为 `UISA_P2PAIR FINAL site=<name> count=<n> errors=<n> [附加kv]`：
+   count=事件计数（覆盖量化，硬门 count>0），errors 保持违例计数。
+   issue 附加 `via_bypass=/via_entry=` 路径拆分。12 实例的 entry/freeze 证据
+   **在 is_biq 聚合为单行**（禁 per-instance FINAL，2b 必须沿用此模式）。
+2. **X 安全**：全部违例比较用 case-inequality（`!==`），X 必计为违例；
+   p2det 附加显式 unknown-payload 检查（issue_vld ⇒ 控制字全已知）。
+   Verilator 2 态下不可见，但对任何 4 态仿真器是硬证据。
+3. **detector 计数语义注记**：compare_count 含 launch-fail 尝试
+   （strobe 是 inst_vld 非 pipedown_vld）——不得收紧为与 BJU 接受数相等。
+4. **多实例聚合规则**：测试台复制核心逻辑，每个 monitor 每实例一行 FINAL；
+   计数器 SUM、coverage OR——harness 已按此实现（run_p2a.sh）。
+5. **is_pipe_entry staging 正名**：IR→IS 位移 mux 与 entry staging 是契约 §3
+   传输链的必要环节（B1 发现并实施），正式列入传输清单。
+6. **2b 先例约束**（oracle finding 6）：AIQ0/AIQ1 不得复制手工 sibling 展开——
+   用 generate/打包数组或脚本化 vendor patch；计数聚合每队列一次；
+   per-consumer 视图应生成化而非 ct_idu_top 内联切片堆砌；staging 时钟
+   必须用与下游完全相同的 gated clock+enable，不得靠 superset 不变量。

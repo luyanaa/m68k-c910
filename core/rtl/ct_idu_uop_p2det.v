@@ -78,6 +78,7 @@ reg    [31:0] path_cov;
 wire          cmp_en;
 wire          err_func;
 wire          err_offset;
+wire          err_x;
 
 // ---------------------------------------------------------------------------
 // Opcode shape decode for coverage classification (contract §4.4: coarse,
@@ -140,10 +141,17 @@ assign cmp_en     = issue_vld & ~flush;
 // final-vs-legacy is the primary invariant (catches mux+wiring faults);
 // in parallel mode final==legacy by construction so the meaningful check
 // there is uop-vs-legacy, which shares the same error counter via both.
-assign err_func   = cmp_en & ((final_func[7:0]     != legacy_func[7:0])
-                           || (uop_func[7:0]       != legacy_func[7:0]));
-assign err_offset = cmp_en & ((final_offset[20:0]  != legacy_offset[20:0])
-                           || (uop_offset[20:0]    != legacy_offset[20:0]));
+// case-inequality: X on either side must count as error, never silently pass
+// (oracle Pass-2a spot review finding 2). 4-state vendor sims would otherwise
+// treat X-propagation from unreset payload as a non-event.
+assign err_func   = cmp_en & ((final_func[7:0]     !== legacy_func[7:0])
+                           || (uop_func[7:0]       !== legacy_func[7:0]));
+assign err_offset = cmp_en & ((final_offset[20:0]  !== legacy_offset[20:0])
+                           || (uop_offset[20:0]    !== legacy_offset[20:0]));
+// explicit unknown-payload check: issue_vld implies control words fully known
+assign err_x = cmp_en & ((^{final_func, final_offset} === 1'bx)
+                       || (^{uop_func, uop_offset}   === 1'bx)
+                       || (^{legacy_func, legacy_offset} === 1'bx));
 
 always @(posedge clk or negedge cpurst_b)
 begin
@@ -160,7 +168,7 @@ begin
     if (cmp_en) begin
       cnt_cmp[31:0]  <= cnt_cmp[31:0] + 32'b1;
       form_cov[31:0] <= form_cov[31:0] | form_hit[31:0];
-      if (err_func || err_offset) begin
+      if (err_func || err_offset || err_x) begin
         cnt_err[31:0] <= cnt_err[31:0] + 32'b1;
         if (cnt_err[31:0] < 32'd64) begin
           if (final_func != legacy_func || final_offset != legacy_offset)

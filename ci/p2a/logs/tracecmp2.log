@@ -1,0 +1,11 @@
+[tracecmp] reusing obj_dir_trace_ref/Vtop
+[tracecmp] reusing obj_dir_trace_sw/Vtop
+CASE                     RESULT   RETLINES   NOTE
+hello_world              PASS     2323       retire streams identical
+ISA_IMAC                 PASS     1945       retire streams identical
+p2a_branch_matrix        PASS     1178       retire streams identical
+p2a_branch_compress      PASS     329        retire streams identical
+p2a_branch_linksplit     PASS     1201       retire streams identical
+p2a_biq_fill             PASS     863        retire streams identical
+
+[tracecmp] ALL CLEAN: switch-mode retire streams identical to legacy reference
