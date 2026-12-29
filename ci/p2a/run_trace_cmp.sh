@@ -1,18 +1,19 @@
 #!/bin/bash
-# Pass 2a signoff evidence: legacy-vs-switch retire/writeback trace comparison.
+# Pass 2a/2b signoff evidence: legacy-vs-switch retire/writeback trace comparison.
 #
 # Builds two trace-enabled simulators that differ ONLY in the BJU func/offset
 # control-plane source:
 #   obj_dir_trace_ref : +define+UISA_SHADOW +define+UISA_TRACE           (legacy decoder drives BJU)
 #   obj_dir_trace_sw  : +define+UISA_SHADOW +define+UISA_TRACE
-#                       +define+UISA_P2 +define+UISA_P2_SWITCH           (packed-payload drives BJU)
+#                       +define+UISA_P2 +define+UISA_P2_SWITCH
+#                       +define+UISA_P2B +define+UISA_P2B_SWITCH      (payload drives BJU + pipe0/pipe1)
 # Both are otherwise identical (same passive shadow logic, same seed), so any
 # retire-stream divergence is attributable to the cutover alone.
 #
 # For each case: run both sims with +TRACE_FILE, compare with trace_diff.py.
 # Hard gate: RET stream must match exactly (--wb optional/informational).
 #
-# Usage: run_trace_cmp.sh [case ...]   (default: the six signoff cases)
+# Usage: run_trace_cmp.sh [case ...]   (default: hello_world, ISA_IMAC, p2a 4 cases, p2b 5 cases = 11)
 #   REBUILD_TRACE=1 force rebuild of both sims.
 set -uo pipefail
 
@@ -32,7 +33,8 @@ mkdir -p "$WORK" "$RUNROOT" "$LOGDIR"
 ln -sfn "$SMART/tests" "$RUNROOT/tests"
 
 if [ "$#" -eq 0 ]; then
-  cases=(hello_world ISA_IMAC p2a_branch_matrix p2a_branch_compress p2a_branch_linksplit p2a_biq_fill)
+  cases=(hello_world ISA_IMAC p2a_branch_matrix p2a_branch_compress p2a_branch_linksplit p2a_biq_fill \
+         p2b_alu_matrix p2b_muldiv_storm p2b_aiq_fill p2b_cmp_forms p2b_dlb_pressure)
 else
   cases=("$@")
 fi
@@ -43,6 +45,11 @@ case_info() {
     p2a_branch_compress)  echo "$SMART/tests/cases/p2a_branch_compress|p2a_branch_compress|plain" ;;
     p2a_branch_linksplit) echo "$SMART/tests/cases/p2a_branch_linksplit|p2a_branch_linksplit|plain" ;;
     p2a_biq_fill)         echo "$SMART/tests/cases/p2a_biq_fill|p2a_biq_fill|plain" ;;
+    p2b_alu_matrix)       echo "$SMART/tests/cases/p2b_alu_matrix|p2b_alu_matrix|plain" ;;
+    p2b_muldiv_storm)     echo "$SMART/tests/cases/p2b_muldiv_storm|p2b_muldiv_storm|plain" ;;
+    p2b_aiq_fill)         echo "$SMART/tests/cases/p2b_aiq_fill|p2b_aiq_fill|plain" ;;
+    p2b_cmp_forms)        echo "$SMART/tests/cases/p2b_cmp_forms|p2b_cmp_forms|plain" ;;
+    p2b_dlb_pressure)     echo "$SMART/tests/cases/p2b_dlb_pressure|p2b_dlb_pressure|plain" ;;
     hello_world)          echo "$SMART/tests/cases/hello_world|hello_world|hw" ;;
     ISA_IMAC)             echo "$SMART/tests/cases/ISA/ISA_IMAC|ct_imac_smoke|plain" ;;
     csr)                  echo "$SMART/tests/cases/csr|ct_csr_operate|plain" ;;
@@ -57,7 +64,10 @@ build_one() {
   local objdir="obj_dir_trace_${name}"
   local simlog="$LOGDIR/tracecmp_build_${name}.log"
   cd "$WORK"
-  if [ -x "$WORK/$objdir/Vtop" ] && [ "$REBUILD_TRACE" != 1 ]; then
+  local stamp="$objdir/.uisa_defines_stamp"
+  local want_stamp="$*"
+  if [ -x "$WORK/$objdir/Vtop" ] && [ "$REBUILD_TRACE" != 1 ] && \
+     [ -f "$stamp" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$want_stamp" ]; then
     echo "[tracecmp] reusing $objdir/Vtop"; return 0
   fi
   echo "[tracecmp] building $objdir ($*)"
@@ -65,14 +75,22 @@ build_one() {
   local -a cmd=(verilator -cc --exe --top-module top -O0 --x-assign 0 -Wno-fatal
                 --no-timing +define+NO_DUMP +define+UISA_SHADOW +define+UISA_TRACE)
   for d in "$@"; do cmd+=("+define+$d"); done
+  local need_p2b=0
+  for d in "$@"; do case "$d" in UISA_P2B*) need_p2b=1 ;; esac; done
   cmd+=(+incdir+"$ROOT/core/generated"
         -f ../logical/filelists/sim_verilator.fl
         "$ROOT/core/rtl/ct_idu_uop_rv64.v"
         "$ROOT/core/rtl/ct_idu_uop_pack.v"
         "$ROOT/core/rtl/ct_idu_uop_mon.v"
         "$ROOT/core/rtl/ct_idu_uop_p2map.v"
-        "$ROOT/core/rtl/ct_idu_uop_p2det.v"
-        --Mdir "$objdir")
+        "$ROOT/core/rtl/ct_idu_uop_p2det.v")
+  if [ "$need_p2b" = 1 ]; then
+    cmd+=("$ROOT/core/rtl/ct_idu_uop_p0map.v"
+          "$ROOT/core/rtl/ct_idu_uop_p1map.v"
+          "$ROOT/core/rtl/ct_idu_uop_p0det.v"
+          "$ROOT/core/rtl/ct_idu_uop_p1det.v")
+  fi
+  cmd+=(--Mdir "$objdir")
   if ! "${cmd[@]}" > "$simlog" 2>&1 \
      || ! cp ../logical/tb/Makefile_obj "./Makefile_obj_trace_${name}" \
      || ! make -j"$THREADS" -C "$objdir" -f "../Makefile_obj_trace_${name}" >> "$simlog" 2>&1 \
@@ -80,15 +98,18 @@ build_one() {
     echo "[tracecmp] BUILD FAILED $objdir (see $simlog)" >&2
     return 1
   fi
+  printf '%s' "$want_stamp" > "$stamp"
 }
 
-build_one ref            || exit 1
-build_one sw UISA_P2 UISA_P2_SWITCH || exit 1
+build_one ref                        || exit 1
+build_one sw UISA_P2 UISA_P2_SWITCH UISA_P2B UISA_P2B_SWITCH || exit 1
 
 printf '%-24s %-8s %-10s %s\n' CASE RESULT RETLINES NOTE
 overall=0
 for c in "${cases[@]}"; do
-  info="$(case_info "$c")" || { echo "$c: unknown case"; overall=1; continue; }
+  trf="$LOGDIR/tracecmp_result_${c}"
+  rm -f "$trf"
+  info="$(case_info "$c")" || { echo "$c: unknown case"; overall=1; printf '%s|UNKNOWN|\n' "$c" > "$trf"; continue; }
   casedir="${info%%|*}"; rest="${info#*|}"; casefile="${rest%%|*}"; kind="${rest##*|}"
   dir="$RUNROOT/$c"
   rm -rf "$dir"; mkdir -p "$dir"
@@ -103,7 +124,8 @@ for c in "${cases[@]}"; do
   python3 "$ROOT/ci/floor/preprocess_asm.py" "$dir"/*.s > "$blog" 2>&1
   if ! ( cd "$dir" && make -s all CPU_ARCH_FLAG_0=c910 ENDIAN_MODE=little-endian \
            CASENAME="$c" FILE="$casefile" ) >> "$blog" 2>&1; then
-    printf '%-24s %-8s %-10s %s\n' "$c" BUILDFAIL - "see $blog"; overall=1; continue
+    printf '%-24s %-8s %-10s %s\n' "$c" BUILDFAIL - "see $blog"; overall=1
+    printf '%s|BUILDFAIL|see %s\n' "$c" "$blog" > "$trf"; continue
   fi
 
   declare -a oks=()
@@ -116,6 +138,7 @@ for c in "${cases[@]}"; do
     if [ "$report" != "TEST PASS" ]; then
       printf '%-24s %-8s %-10s %s\n' "$c" SIMFAIL - "${tag}: report=$report"
       overall=1
+      printf '%s|SIMFAIL|%s report=%s\n' "$c" "$tag" "$report" > "$trf"
       continue 2
     fi
   done
@@ -124,9 +147,11 @@ for c in "${cases[@]}"; do
   if python3 "$ROOT/ci/p2a/trace_diff.py" "$dir/trace_ref.log" "$dir/trace_sw.log" > "$dlog" 2>&1; then
     retlines="$(grep -c '^RET' "$dir/trace_ref.log" || true)"
     printf '%-24s %-8s %-10s %s\n' "$c" PASS "$retlines" "retire streams identical"
+    printf '%s|PASS|%s\n' "$c" "$retlines" > "$trf"
   else
     printf '%-24s %-8s %-10s %s\n' "$c" DIVERGE - "see $dlog"
     overall=1
+    printf '%s|DIVERGE|see %s\n' "$c" "$dlog" > "$trf"
   fi
 done
 

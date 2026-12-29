@@ -1,16 +1,23 @@
 #!/bin/bash
-# Pass 2a verification driver (S2 detector evidence / S4 branch stress / S6 matrix).
-# Builds the Pass 2a matrix as separate Verilator obj_dirs:
+# Pass 2 / 2b verification matrix driver (S2 detector evidence / S4 stress / S6 matrix).
+# Builds the Pass 2 matrix as separate Verilator obj_dirs:
 #   default      : smart_run/work/obj_dir (reused baseline reference build)
 #   p2parallel   : obj_dir_p2parallel  (+define+UISA_SHADOW +define+UISA_P2)
 #   p2switch     : obj_dir_p2switch    (+define+UISA_SHADOW +define+UISA_P2 +define+UISA_P2_SWITCH)
-# Until B1/B2 RTL exists, P2 builds fail on missing core/rtl/ct_idu_uop_p2map.v
-# and are reported SKIP-NOT-IMPLEMENTED (not FAIL); if the mapper file exists
-# and the build fails, it is a hard FAIL.
+#   p2bparallel  : obj_dir_p2bparallel (+define+UISA_SHADOW +define+UISA_P2 +define+UISA_P2B)
+#   p2bswitch    : obj_dir_p2bswitch   (+define+UISA_SHADOW +define+UISA_P2 +define+UISA_P2_SWITCH
+#                                       +define+UISA_P2B +define+UISA_P2B_SWITCH)
+# Orthogonal pure-2b compile capability (P2B without P2), available via BUILDS:
+#   p2bonlyparallel : UISA_SHADOW + UISA_P2B
+#   p2bonlyswitch   : UISA_SHADOW + UISA_P2B + UISA_P2B_SWITCH
+# Matrix default is the combined p2b builds on top of the 2a defines (pipe2
+# cutover stays active).  SKIP-NOT-IMPLEMENTED applies when the required mapper
+# anchor file(s) are absent and the Verilator build fails; if anchors exist and
+# the build fails it is a hard FAIL.
 #
 # Usage: ci/p2a/run_p2a.sh [case ...]
 # Environment:
-#   BUILDS="default p2parallel p2switch"  restrict builds
+#   BUILDS="default p2parallel p2switch p2bparallel p2bswitch"  restrict builds
 #   REBUILD_SIM=1                         force Verilator rebuild
 #   THREADS=<n>, SIM_TIMEOUT=<s>
 
@@ -27,6 +34,10 @@ THREADS="${THREADS:-$(nproc)}"
 SIM_TIMEOUT="${SIM_TIMEOUT:-1800}"
 REBUILD_SIM="${REBUILD_SIM:-0}"
 P2_MAPPER_FILE="$ROOT/core/rtl/ct_idu_uop_p2map.v"
+P2B_P0MAP_FILE="$ROOT/core/rtl/ct_idu_uop_p0map.v"
+P2B_P1MAP_FILE="$ROOT/core/rtl/ct_idu_uop_p1map.v"
+P2B_P0DET_FILE="$ROOT/core/rtl/ct_idu_uop_p0det.v"
+P2B_P1DET_FILE="$ROOT/core/rtl/ct_idu_uop_p1det.v"
 export TOOL_EXTENSION CODE_BASE_PATH
 
 # ---------------------------------------------------------------------------
@@ -46,6 +57,8 @@ export TOOL_EXTENSION CODE_BASE_PATH
 # nonzero p2det path_cov bits OR B1 pairing evidence (bypass/entry/issue/freeze
 # lines errors=0 + positive replay count).
 # ---------------------------------------------------------------------------
+REQ_FORM_MASK_ENV="${REQ_FORM_MASK:-}"
+REQ_PATH_MASK_ENV="${REQ_PATH_MASK:-}"
 REQ_FORM_MASK="${REQ_FORM_MASK:-0x3fff}"
 REQ_PATH_MASK="${REQ_PATH_MASK:-0x6}"
 
@@ -78,14 +91,82 @@ case_req_path_mask() {
   esac
 }
 
+# ===========================================================================
+# PASS 2B DETECTOR COVERAGE / PAIRING MASK BLOCK — SINGLE POINT OF EDIT
+# ---------------------------------------------------------------------------
+# B2 is still designing the per-form coverage bitmap for pipe0/pipe1; bit
+# allocation is NOT frozen yet.  Everything below is intentionally placeholder
+# 0x0 and this block is the ONLY place to edit at freeze-in:
+#   - parser accepts optional `form_cov=<hex>` (plus `p0_form_cov=`/`p1_form_cov=`)
+#     tokens on `UISA_P2BDET FINAL pipe=<0|1> ...` lines and ORs them per pipe.
+#   - when present, the per-case masks and matrix masks below are enforced:
+#     per-case check AND aggregate OR-across-cases check (per pipe).
+#   - current 0x0 placeholders make the form gates inert until filled; hard
+#     gates (errors==0, type_viol==0, compares>0, both pipes report, masked
+#     present) are always active.
+# Pairing evidence for p2b cases: lines carry `queue=<biq|aiq0|aiq1>` (legacy
+# biq lines have no queue= field => treated as queue=biq).  p2b_* cases require
+# both AIQ queues to report FINAL pairing evidence with errors=0 and a positive
+# count; site-name requirements remain placeholder-empty until B1 freezes them.
+# ===========================================================================
+P2B_FORM_COV_TOKEN="${P2B_FORM_COV_TOKEN:-form_cov}"
+REQ_P2B_PIPE0_FORM_MASK="${REQ_P2B_PIPE0_FORM_MASK:-0x0}"
+REQ_P2B_PIPE1_FORM_MASK="${REQ_P2B_PIPE1_FORM_MASK:-0x0}"
+
+case_req_p2b_form_mask_p0() {
+  case "$1" in
+    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure)
+      echo 0x0 ;;  # PLACEHOLDER (B2 bitmap freeze-in)
+    *) echo 0x0 ;;
+  esac
+}
+
+case_req_p2b_form_mask_p1() {
+  case "$1" in
+    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure)
+      echo 0x0 ;;  # PLACEHOLDER (B2 bitmap freeze-in)
+    *) echo 0x0 ;;
+  esac
+}
+
+P2B_REQ_PAIR_QUEUES="${P2B_REQ_PAIR_QUEUES:-aiq0 aiq1}"
+P2B_REQ_PAIR_SITES="${P2B_REQ_PAIR_SITES:-}"   # placeholder; e.g. "issue entry"
+
+case_req_p2b_queues() {
+  case "$1" in
+    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure)
+      echo "$P2B_REQ_PAIR_QUEUES" ;;
+    *) echo "" ;;
+  esac
+}
+
+build_need_p2() {
+  case "$1" in
+    p2parallel|p2switch|p2bparallel|p2bswitch) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+build_need_p2b() {
+  case "$1" in
+    p2bparallel|p2bswitch|p2bonlyparallel|p2bonlyswitch) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 mkdir -p "$WORK" "$RUNROOT" "$LOGDIR"
 info() { echo "[p2a] $*"; }
 
-to_int() {
+to_int() {   # hex (masks / coverage bitmaps; accepts optional 0x)
   local v="$1"
   v="${v#0x}"; v="${v#0X}"
   [ -z "$v" ] && { echo 0; return; }
   printf '%d' "0x$v"
+}
+to_dec() {   # decimal counters (compares/errors/type_viol/masked/count)
+  local v="$1"
+  [ -z "$v" ] && { echo 0; return; }
+  printf '%d' "$((10#$v))"
 }
 
 case_info() {
@@ -120,7 +201,7 @@ for c in "${cases[@]}"; do
     exit 2
   fi
 done
-if [ -n "${BUILDS:-}" ]; then read -r -a builds <<< "$BUILDS"; else builds=(default p2parallel p2switch); fi
+if [ -n "${BUILDS:-}" ]; then read -r -a builds <<< "$BUILDS"; else builds=(default p2parallel p2switch p2bparallel p2bswitch); fi
 
 # ---------------------------------------------------------------------------
 # Simulator builds
@@ -128,18 +209,30 @@ if [ -n "${BUILDS:-}" ]; then read -r -a builds <<< "$BUILDS"; else builds=(defa
 declare -A BSTATUS BNOTE
 
 p2_extra_files() {
+  local need_p2="${1:-0}" need_p2b="${2:-0}"
   local f
   local -A seen=()
   local out=()
   shopt -s nullglob
-  for f in "$ROOT"/core/rtl/ct_idu_uop_p2*.v "$ROOT"/core/rtl/ct_idu_uop_*det*.v; do
+  for f in "$ROOT"/core/rtl/ct_idu_uop_p2*.v \
+           "$ROOT"/core/rtl/ct_idu_uop_p0*.v \
+           "$ROOT"/core/rtl/ct_idu_uop_p1*.v \
+           "$ROOT"/core/rtl/ct_idu_uop_*det*.v; do
     [ -f "$f" ] || continue
     [ -n "${seen[$f]:-}" ] && continue
     seen[$f]=1; out+=("$f")
   done
   shopt -u nullglob
-  if [ ! -f "$P2_MAPPER_FILE" ]; then
-    out+=("$P2_MAPPER_FILE")   # intentionally missing -> build fails -> SKIP
+  if [ "$need_p2" = 1 ] && [ ! -f "$P2_MAPPER_FILE" ]; then
+    [ -n "${seen[$P2_MAPPER_FILE]:-}" ] || { seen[$P2_MAPPER_FILE]=1; out+=("$P2_MAPPER_FILE"); }
+  fi
+  # p2b builds require p0map/p1map + p0det/p1det; missing paths are passed
+  # deliberately so Verilator fails and build detection reports
+  # SKIP-NOT-IMPLEMENTED while the 2b RTL is absent.
+  if [ "$need_p2b" = 1 ]; then
+    for f in "$P2B_P0MAP_FILE" "$P2B_P1MAP_FILE" "$P2B_P0DET_FILE" "$P2B_P1DET_FILE"; do
+      [ -n "${seen[$f]:-}" ] || { seen[$f]=1; out+=("$f"); }
+    done
   fi
   printf '%s\n' "${out[@]}"
 }
@@ -165,16 +258,29 @@ build_default() {
 }
 
 build_p2() {
-  local name="$1"; shift
+  local name="$1" need_p2="$2" need_p2b="$3"; shift 3
   local defs="$*"
   local objdir="obj_dir_${name}"
   local simlog="$LOGDIR/sim_build_${name}.log"
   cd "$WORK"
 
   local map=()
-  while IFS= read -r line; do [ -n "$line" ] && map+=("$line"); done < <(p2_extra_files)
+  while IFS= read -r line; do [ -n "$line" ] && map+=("$line"); done < <(p2_extra_files "$need_p2" "$need_p2b")
 
-  if [ -x "$WORK/$objdir/Vtop" ] && [ "$REBUILD_SIM" != 1 ] && [ -f "$P2_MAPPER_FILE" ]; then
+  if [ "$need_p2b" = 1 ] && { [ ! -f "$P2B_P0MAP_FILE" ] || [ ! -f "$P2B_P1MAP_FILE" ]; }; then
+    BSTATUS[$name]=SKIP-NOT-IMPLEMENTED
+    BNOTE[$name]="RTL not yet implemented: missing core/rtl/ct_idu_uop_p0map.v/p1map.v"
+    return
+  fi
+
+  local req_ok=1
+  if [ "$need_p2" = 1 ] && [ ! -f "$P2_MAPPER_FILE" ]; then req_ok=0; fi
+  if [ "$need_p2b" = 1 ]; then
+    for f in "$P2B_P0MAP_FILE" "$P2B_P1MAP_FILE" "$P2B_P0DET_FILE" "$P2B_P1DET_FILE"; do
+      [ -f "$f" ] || req_ok=0
+    done
+  fi
+  if [ -x "$WORK/$objdir/Vtop" ] && [ "$REBUILD_SIM" != 1 ] && [ "$req_ok" = 1 ]; then
     BSTATUS[$name]=OK; BNOTE[$name]="reused $objdir/Vtop"; return
   fi
 
@@ -191,17 +297,30 @@ build_p2() {
   if [ "${#map[@]}" -gt 0 ]; then cmd+=("${map[@]}"); fi
   cmd+=(--Mdir "$objdir")
 
+  local p2b_missing=0
+  if [ "$need_p2b" = 1 ] && { [ ! -f "$P2B_P0MAP_FILE" ] || [ ! -f "$P2B_P1MAP_FILE" ]; }; then
+    p2b_missing=1
+  fi
+
   if ! "${cmd[@]}" > "$simlog" 2>&1; then
-    if [ ! -f "$P2_MAPPER_FILE" ]; then
+    if [ "$p2b_missing" = 1 ]; then
+      BSTATUS[$name]=SKIP-NOT-IMPLEMENTED
+      BNOTE[$name]="RTL not yet implemented: missing core/rtl/ct_idu_uop_p0map.v/p1map.v (verilator build failed; see $simlog)"
+    elif [ "$need_p2" = 1 ] && [ ! -f "$P2_MAPPER_FILE" ]; then
       BSTATUS[$name]=SKIP-NOT-IMPLEMENTED
       BNOTE[$name]="RTL not yet implemented: missing core/rtl/ct_idu_uop_p2map.v (verilator build failed; see $simlog)"
     else
       BSTATUS[$name]=FAIL
-      BNOTE[$name]="verilator build failed with P2 mapper present (see $simlog)"
+      BNOTE[$name]="verilator build failed with mapper anchor present (see $simlog)"
     fi
     return
   fi
-  if [ ! -f "$P2_MAPPER_FILE" ]; then
+  if [ "$p2b_missing" = 1 ]; then
+    BSTATUS[$name]=SKIP-NOT-IMPLEMENTED
+    BNOTE[$name]="RTL not yet implemented: missing core/rtl/ct_idu_uop_p0map.v/p1map.v"
+    return
+  fi
+  if [ "$need_p2" = 1 ] && [ ! -f "$P2_MAPPER_FILE" ]; then
     BSTATUS[$name]=SKIP-NOT-IMPLEMENTED
     BNOTE[$name]="RTL not yet implemented: missing core/rtl/ct_idu_uop_p2map.v"
     return
@@ -215,6 +334,99 @@ build_p2() {
   fi
   BSTATUS[$name]=OK
   BNOTE[$name]="built $objdir/Vtop"
+}
+
+# ---------------------------------------------------------------------------
+# Pass 2b detector / pairing evidence parsers
+# ---------------------------------------------------------------------------
+# Parses all UISA_P2BDET FINAL lines (contract INTEGRATION3 §11):
+#   UISA_P2BDET FINAL pipe=<0|1> compares=<n> errors=<n> type_viol=<n> masked=<n>
+# Optional future `form_cov=<hex>` (or p0_form_cov=/p1_form_cov=) tokens are ORed
+# per pipe; all numeric counters are SUMmed across multi-instance lines per pipe.
+# Output: bad h0 c0 e0 t0 m0 f0 h1 c1 e1 t1 m1 f1
+parse_p2b_det() {
+  local simlog="$1"
+  local line tok pp pc pe pt pm pf lmask lfc t0fc t1fc
+  local -a cmp=(0 0) err=(0 0) tv=(0 0) ms=(0 0) fc=(0 0) have=(0 0)
+  local bad=0
+  while IFS= read -r line; do
+    pp=""; pc=""; pe=""; pt=""; pm=""; pf=""; lmask=0; lfc=0; t0fc=""; t1fc=""
+    for tok in $line; do
+      case "$tok" in
+        pipe=*) pp="${tok#pipe=}" ;;
+        compares=*) pc="${tok#compares=}" ;;
+        errors=*) pe="${tok#errors=}" ;;
+        type_viol=*) pt="${tok#type_viol=}" ;;
+        masked=*) pm="${tok#masked=}"; lmask=1 ;;
+        form_cov=*) pf="${tok#form_cov=}"; lfc=1 ;;
+        p0_form_cov=*) t0fc="${tok#p0_form_cov=}" ;;
+        p1_form_cov=*) t1fc="${tok#p1_form_cov=}" ;;
+        *)
+          if [ "${tok%%=*}" = "$P2B_FORM_COV_TOKEN" ]; then
+            pf="${tok#*=}"; lfc=1
+          fi
+          ;;
+      esac
+    done
+    if [ "$pp" != 0 ] && [ "$pp" != 1 ]; then bad=1; continue; fi
+    if [ -z "$pc" ] || [ -z "$pe" ] || [ -z "$pt" ] || [ "$lmask" -ne 1 ]; then
+      bad=1; continue
+    fi
+    have[$pp]=$(( have[$pp] + 1 ))
+    cmp[$pp]=$(( cmp[$pp] + $(to_dec "$pc") ))
+    err[$pp]=$(( err[$pp] + $(to_dec "$pe") ))
+    tv[$pp]=$(( tv[$pp] + $(to_dec "$pt") ))
+    ms[$pp]=$(( ms[$pp] + $(to_dec "$pm") ))
+    if [ "$lfc" -eq 1 ]; then
+      fc[$pp]=$(( fc[$pp] | $(to_int "$pf") ))
+    fi
+    if [ -n "$t0fc" ]; then fc[0]=$(( fc[0] | $(to_int "$t0fc") )); fi
+    if [ -n "$t1fc" ]; then fc[1]=$(( fc[1] | $(to_int "$t1fc") )); fi
+  done < <(grep 'UISA_P2BDET FINAL' "$simlog" || true)
+  printf '%d %d %d %d %d %d %d %d %d %d %d %d %d\n' \
+    "$bad" "${have[0]}" "${cmp[0]}" "${err[0]}" "${tv[0]}" "${ms[0]}" "${fc[0]}" \
+    "${have[1]}" "${cmp[1]}" "${err[1]}" "${tv[1]}" "${ms[1]}" "${fc[1]}"
+}
+
+# Queue-aware UISA_P2PAIR FINAL parser.  New lines may carry
+# `queue=<biq|aiq0|aiq1>`; legacy biq lines without queue= default to biq.
+# Returns: have errs any_pos missing_sites
+#   have=1 if at least one FINAL line for queue; errs=1 if any errors!=0;
+#   any_pos=1 if any count>0 line for queue; missing_sites="ok" or list.
+pair_check() {
+  local simlog="$1" want="$2" req_sites="$3" need_replay="$4"
+  local line tok q site cnt err have=0 errs=0 anypos=0 missing=""
+  local -A seen=() counts=()
+  while IFS= read -r line; do
+    q="biq"; site=""; cnt=""; err=""
+    for tok in $line; do
+      case "$tok" in
+        queue=*) q="${tok#queue=}" ;;
+        site=*) site="${tok#site=}" ;;
+        count=*) cnt="${tok#count=}" ;;
+        errors=*) err="${tok#errors=}" ;;
+      esac
+    done
+    [ "$q" = "$want" ] || continue
+    have=1
+    if [ -n "$err" ] && [ "$(to_dec "$err")" -ne 0 ]; then errs=1; fi
+    if [ -n "$site" ]; then seen[$site]=1; fi
+    if [ -n "$cnt" ] && [ -n "$site" ]; then
+      local cval
+      cval="$(to_dec "$cnt")"
+      counts[$site]=$(( ${counts[$site]:-0} + cval ))
+      [ "$cval" -gt 0 ] && anypos=1
+    fi
+  done < <(grep 'UISA_P2PAIR FINAL' "$simlog" || true)
+  for s in $req_sites; do
+    [ -n "${seen[$s]:-}" ] || missing="$missing $s"
+  done
+  if [ "$need_replay" = 1 ]; then
+    if [ -z "${seen[replay]:-}" ] || [ "${counts[replay]:-0}" -le 0 ]; then
+      missing="$missing replay>0"
+    fi
+  fi
+  printf '%d %d %d %s\n' "$have" "$errs" "$anypos" "${missing:-ok}"
 }
 
 # ---------------------------------------------------------------------------
@@ -269,6 +481,10 @@ run_one() {
     default)   simbin="$WORK/obj_dir/Vtop" ;;
     p2parallel) simbin="$WORK/obj_dir_p2parallel/Vtop" ;;
     p2switch)  simbin="$WORK/obj_dir_p2switch/Vtop" ;;
+    p2bparallel) simbin="$WORK/obj_dir_p2bparallel/Vtop" ;;
+    p2bswitch)   simbin="$WORK/obj_dir_p2bswitch/Vtop" ;;
+    p2bonlyparallel) simbin="$WORK/obj_dir_p2bonlyparallel/Vtop" ;;
+    p2bonlyswitch)   simbin="$WORK/obj_dir_p2bonlyswitch/Vtop" ;;
     *) printf '%s|%s|FAIL|unknown build %s\n' "$build" "$case" "$build" > "$resultf"; return ;;
   esac
 
@@ -295,102 +511,144 @@ run_one() {
     return
   fi
 
-  if [ "$build" != default ]; then
-    local line compares errors typeviol formcov pathcov viol
-    # Multi-instance aggregation: the tb instantiates duplicated core logic
-    # (each monitor emits one FINAL line per instance; idle duplicates print
-    # zeros). compares/errors/type_viol SUM across instances; coverages OR.
-    line="$( {
-      cmp=0; err=0; tv=0; fc=0; pc=0
-      while IFS= read -r dl; do
-        for tok in $dl; do
-          case "$tok" in
-            compares=*) cmp=$(( cmp + ${tok#compares=} )) ;;
-            errors=*)   err=$(( err + ${tok#errors=} )) ;;
-            type_viol=*) tv=$(( tv + ${tok#type_viol=} )) ;;
-            form_cov=*) fc=$(( fc | 16#${tok#form_cov=} )) ;;
-            path_cov=*) pc=$(( pc | 16#${tok#path_cov=} )) ;;
-          esac
-        done
-      done < <(grep 'UISA_P2DET FINAL' "$simlog" || true)
-      [ "$cmp$err$tv$fc$pc" != "00000" ] || true
-      if grep -q 'UISA_P2DET FINAL' "$simlog"; then
-        printf 'compares=%d errors=%d type_viol=%d form_cov=%08x path_cov=%08x' "$cmp" "$err" "$tv" "$fc" "$pc"
+  local need_p2=0 need_p2b=0
+  build_need_p2 "$build" && need_p2=1
+  build_need_p2b "$build" && need_p2b=1
+  if [ "$need_p2" = 1 ] || [ "$need_p2b" = 1 ]; then
+    local combined_note=""
+
+    # ---------------- Pass 2a BJU detector (UISA_P2DET) ----------------
+    if [ "$need_p2" = 1 ]; then
+      local line compares errors typeviol formcov pathcov viol
+      # Multi-instance aggregation: tb instantiates duplicated core logic;
+      # compares/errors/type_viol SUM across instances, coverages OR.
+      line="$( {
+        cmp=0; err=0; tv=0; fc=0; pc=0
+        while IFS= read -r dl; do
+          for tok in $dl; do
+            case "$tok" in
+              compares=*) cmp=$(( cmp + ${tok#compares=} )) ;;
+              errors=*)   err=$(( err + ${tok#errors=} )) ;;
+              type_viol=*) tv=$(( tv + ${tok#type_viol=} )) ;;
+              form_cov=*) fc=$(( fc | 16#${tok#form_cov=} )) ;;
+              path_cov=*) pc=$(( pc | 16#${tok#path_cov=} )) ;;
+            esac
+          done
+        done < <(grep 'UISA_P2DET FINAL' "$simlog" || true)
+        [ "$cmp$err$tv$fc$pc" != "00000" ] || true
+        if grep -q 'UISA_P2DET FINAL' "$simlog"; then
+          printf 'compares=%d errors=%d type_viol=%d form_cov=%08x path_cov=%08x' "$cmp" "$err" "$tv" "$fc" "$pc"
+        fi
+      } )"
+      if [ -z "$line" ]; then
+        printf '%s|%s|FAIL|report PASS but missing UISA_P2DET FINAL (see %s)\n' \
+          "$build" "$case" "$simlog" > "$resultf"
+        return
       fi
-    } )"
-    if [ -z "$line" ]; then
-      printf '%s|%s|FAIL|report PASS but missing UISA_P2DET FINAL (see %s)\n' \
-        "$build" "$case" "$simlog" > "$resultf"
-      return
-    fi
-    getv() { printf '%s\n' "$line" | sed -n "s/.*$1=\([^ ]*\).*/\1/p"; }
-    compares="$(getv compares)"; errors="$(getv errors)"
-    typeviol="$(getv type_viol)"; formcov="$(getv form_cov)"
-    pathcov="$(getv path_cov)"
-    viol="$(grep -c 'UISA_P2DET VIOLATION' "$simlog" || true)"
-    if [ -z "$compares" ] || [ -z "$errors" ] || [ -z "$typeviol" ] || \
-       [ -z "$formcov" ] || [ -z "$pathcov" ]; then
-      printf '%s|%s|FAIL|malformed UISA_P2DET FINAL line: %s (see %s)\n' \
-        "$build" "$case" "$line" "$simlog" > "$resultf"
-      return
-    fi
-    local icmp ierr itv ifc ipc acts reqf reqp ifail
-    icmp="$(to_int "$compares")"; ierr="$(to_int "$errors")"
-    itv="$(to_int "$typeviol")"; ifc="$(to_int "$formcov")"
-    ipc="$(to_int "$pathcov")"
-    reqf="$(to_int "$(case_req_form_mask "$case")")"
-    reqp="$(to_int "$(case_req_path_mask "$case")")"
-    ifail=0
-    [ "$ierr" -gt 0 ] && ifail=1
-    [ "$itv" -gt 0 ] && ifail=1
-    [ "$icmp" -le 0 ] && ifail=1
-    [ "$viol" -gt 0 ] && ifail=1
-    [ $(( ifc & reqf )) -ne "$reqf" ] && ifail=1
-    local eff_pc="$ipc"
-    local path_note="path_cov=$pathcov"
-    if [ "$reqp" -ne 0 ] && [ $(( ipc & reqp )) -ne "$reqp" ]; then
-      # Contract §5 amendment (2026-12-29, see INTEGRATION2-CONTRACT §4.4 and
-      # B2-NOTES §5): p2det cannot observe bypass/entry/replay, so path_cov may
-      # be 0 by design. Fall back to B1 pairing evidence: all four pairing
-      # sites (bypass|entry|issue|freeze) present with errors=0, plus a positive
-      # replay coverage count line.
-      local pline site err seen_bypass=0 seen_entry=0 seen_issue=0
-      local seen_freeze=0 pair_err=0
-      while IFS= read -r pline; do
-        site="$(printf '%s\n' "$pline" | sed -n 's/.*site=\([^ ]*\).*/\1/p')"
-        err="$(printf '%s\n' "$pline" | sed -n 's/.*errors=\([0-9]*\).*/\1/p')"
-        case "$site" in
-          bypass) seen_bypass=1 ;;
-          entry) seen_entry=1 ;;
-          issue) seen_issue=1 ;;
-          freeze) seen_freeze=1 ;;
-        esac
-        [ -n "$err" ] && [ "$err" -ne 0 ] && pair_err=1
-      done < <(grep 'UISA_P2PAIR FINAL' "$simlog" || true)
-      local replay_ok=0
-      if grep -Ei 'UISA_P2PAIR.*replay|replay.*(count|cov)=' "$simlog" \
-         | grep -Eq '(count|cov)=((0x)?[1-9a-fA-F][0-9a-fA-F]*)' ; then
-        replay_ok=1
+      getv() { printf '%s\n' "$line" | sed -n "s/.*$1=\([^ ]*\).*/\1/p"; }
+      compares="$(getv compares)"; errors="$(getv errors)"
+      typeviol="$(getv type_viol)"; formcov="$(getv form_cov)"
+      pathcov="$(getv path_cov)"
+      viol="$(grep -c 'UISA_P2DET VIOLATION' "$simlog" || true)"
+      if [ -z "$compares" ] || [ -z "$errors" ] || [ -z "$typeviol" ] || \
+         [ -z "$formcov" ] || [ -z "$pathcov" ]; then
+        printf '%s|%s|FAIL|malformed UISA_P2DET FINAL line: %s (see %s)\n' \
+          "$build" "$case" "$line" "$simlog" > "$resultf"
+        return
       fi
-      if [ "$pair_err" -ne 0 ] || [ "$seen_bypass" -eq 0 ] || \
-         [ "$seen_entry" -eq 0 ] || [ "$seen_issue" -eq 0 ] || \
-         [ "$seen_freeze" -eq 0 ] || [ "$replay_ok" -eq 0 ]; then
-        ifail=1
-        path_note="path_cov=$pathcov req=$(printf '0x%x' "$reqp") (B1 pairing/replay evidence missing: bypass=$seen_bypass entry=$seen_entry issue=$seen_issue freeze=$seen_freeze pair_err=$pair_err replay=$replay_ok)"
+      local icmp ierr itv ifc ipc acts reqf reqp ifail
+      icmp="$(to_dec "$compares")"; ierr="$(to_dec "$errors")"
+      itv="$(to_dec "$typeviol")"; ifc="$(to_int "$formcov")"
+      ipc="$(to_int "$pathcov")"
+      reqf="$(to_int "$(case_req_form_mask "$case")")"
+      reqp="$(to_int "$(case_req_path_mask "$case")")"
+      ifail=0
+      [ "$ierr" -gt 0 ] && ifail=1
+      [ "$itv" -gt 0 ] && ifail=1
+      [ "$icmp" -le 0 ] && ifail=1
+      [ "$viol" -gt 0 ] && ifail=1
+      [ $(( ifc & reqf )) -ne "$reqf" ] && ifail=1
+      local eff_pc="$ipc"
+      local path_note="path_cov=$pathcov"
+      if [ "$reqp" -ne 0 ] && [ $(( ipc & reqp )) -ne "$reqp" ]; then
+        # p2det cannot observe bypass/entry/replay (path_cov may be 0 by
+        # design); accept B1 biq pairing evidence: bypass/entry/issue/freeze
+        # present errors=0 + replay count>0. biq lines lack queue= (default biq).
+        local phave perrs ppos pmiss
+        read -r phave perrs ppos pmiss < <(pair_check "$simlog" biq "bypass entry issue freeze" 1)
+        if [ "$phave" -eq 0 ] || [ "$perrs" -ne 0 ] || [ "$pmiss" != ok ]; then
+          ifail=1
+          path_note="path_cov=$pathcov req=$(printf '0x%x' "$reqp") (B1 biq pairing/replay evidence missing: have=$phave errors=$perrs missing=$pmiss)"
+        else
+          eff_pc=$(( ipc | reqp ))
+          path_note="path_cov=$pathcov req=$(printf '0x%x' "$reqp") (satisfied via B1 biq pairing/replay evidence)"
+        fi
+      fi
+      printf '%s 0x%x\n' "$formcov" "$eff_pc" > "$covf"
+      if [ "$ifail" -ne 0 ]; then
+        printf '%s|%s|FAIL|p2det gate failed compares=%s errors=%s type_viol=%s form_cov=%s(req=%s) %s viol=%s (see %s)\n' \
+          "$build" "$case" "$compares" "$errors" "$typeviol" "$formcov" "$(printf '0x%x' "$reqf")" \
+          "$path_note" "$viol" "$simlog" > "$resultf"
+        return
+      fi
+      combined_note="p2det compares=$compares errors=$errors type_viol=$typeviol form_cov=$formcov $path_note"
+    fi
+
+    # ---------------- Pass 2b pipe0/pipe1 detector (UISA_P2BDET) --------
+    if [ "$need_p2b" = 1 ]; then
+      local bad h0 c0 e0 t0 m0 f0 h1 c1 e1 t1 m1 f1
+      read -r bad h0 c0 e0 t0 m0 f0 h1 c1 e1 t1 m1 f1 < <(parse_p2b_det "$simlog")
+      local p2b_ifail=0 p2b_note=""
+      local p2b_viol; p2b_viol="$(grep -c 'UISA_P2BDET VIOLATION' "$simlog" || true)"
+      if [ "$bad" -ne 0 ] || [ "$h0" -eq 0 ] || [ "$h1" -eq 0 ]; then
+        p2b_ifail=1
+        p2b_note="missing/malformed UISA_P2BDET FINAL for both pipes (bad=$bad have_p0=$h0 have_p1=$h1)"
+      elif [ "$c0" -le 0 ] || [ "$c1" -le 0 ]; then
+        p2b_ifail=1
+        p2b_note="UISA_P2BDET compares<=0 (p0=$c0 p1=$c1)"
+      elif [ "$e0" -gt 0 ] || [ "$e1" -gt 0 ] || [ "$t0" -gt 0 ] || [ "$t1" -gt 0 ]; then
+        p2b_ifail=1
+        p2b_note="UISA_P2BDET errors/type_viol nonzero (p0 errors=$e0 tv=$t0; p1 errors=$e1 tv=$t1)"
+      elif [ "$p2b_viol" -gt 0 ]; then
+        p2b_ifail=1
+        p2b_note="UISA_P2BDET VIOLATION lines present ($p2b_viol)"
       else
-        eff_pc=$(( ipc | reqp ))
-        path_note="path_cov=$pathcov req=$(printf '0x%x' "$reqp") (satisfied via B1 pairing/replay evidence)"
+        local r0 r1
+        r0="$(to_int "$(case_req_p2b_form_mask_p0 "$case")")"
+        r1="$(to_int "$(case_req_p2b_form_mask_p1 "$case")")"
+        if [ $(( f0 & r0 )) -ne "$r0" ] || [ $(( f1 & r1 )) -ne "$r1" ]; then
+          p2b_ifail=1
+          p2b_note="p2b form_cov misses required mask (p0=0x$(printf '%x' "$f0") req=0x$(printf '%x' "$r0"); p1=0x$(printf '%x' "$f1") req=0x$(printf '%x' "$r1"))"
+        fi
       fi
+      # AIQ pairing evidence for p2b stress cases (queue=aiq0/aiq1, errors=0,
+      # positive count; legacy biq lines without queue= stay queue=biq).
+      local qreq; qreq="$(case_req_p2b_queues "$case")"
+      local qnote=""
+      for q in $qreq; do
+        local qh qe qp qm
+        read -r qh qe qp qm < <(pair_check "$simlog" "$q" "$P2B_REQ_PAIR_SITES" 0)
+        if [ "$qh" -eq 0 ] || [ "$qe" -ne 0 ] || [ "$qp" -eq 0 ] || [ "$qm" != ok ]; then
+          p2b_ifail=1
+          qnote="${qnote} ${q}:have=$qh,errors=$qe,pos=$qp,missing=$qm"
+        else
+          qnote="${qnote} ${q}:ok"
+        fi
+      done
+      [ -n "$qnote" ] && p2b_note="${p2b_note}${p2b_note:+ ; }pairing${qnote}"
+      printf '0x%x 0x%x %d %d\n' "$f0" "$f1" "$m0" "$m1" > "$LOGDIR/covb_${build}__${case}"
+      if [ "$p2b_ifail" -ne 0 ]; then
+        printf '%s|%s|FAIL|p2bdet gate failed p0[compares=%s errors=%s type_viol=%s masked=%s form_cov=0x%x] p1[compares=%s errors=%s type_viol=%s masked=%s form_cov=0x%x] %s (see %s)\n' \
+          "$build" "$case" "$c0" "$e0" "$t0" "$m0" "$f0" "$c1" "$e1" "$t1" "$m1" "$f1" \
+          "$p2b_note" "$simlog" > "$resultf"
+        return
+      fi
+      local bnote="p2bdet p0[compares=$c0 errors=$e0 type_viol=$t0 masked=$m0 form_cov=0x$(printf '%x' "$f0")] p1[compares=$c1 errors=$e1 type_viol=$t1 masked=$m1 form_cov=0x$(printf '%x' "$f1")]"
+      [ -n "$qnote" ] && bnote="${bnote} pairing${qnote}"
+      combined_note="${combined_note}${combined_note:+ | }${bnote}"
     fi
-    printf '%s 0x%x\n' "$formcov" "$eff_pc" > "$covf"
-    if [ "$ifail" -ne 0 ]; then
-      printf '%s|%s|FAIL|detector gate failed compares=%s errors=%s type_viol=%s form_cov=%s(req=%s) %s viol=%s (see %s)\n' \
-        "$build" "$case" "$compares" "$errors" "$typeviol" "$formcov" "$(printf '0x%x' "$reqf")" \
-        "$path_note" "$viol" "$simlog" > "$resultf"
-      return
-    fi
-    printf '%s|%s|PASS|TEST PASS compares=%s errors=%s type_viol=%s form_cov=%s %s\n' \
-      "$build" "$case" "$compares" "$errors" "$typeviol" "$formcov" "$path_note" > "$resultf"
+
+    printf '%s|%s|PASS|TEST PASS %s\n' "$build" "$case" "$combined_note" > "$resultf"
     return
   fi
 
@@ -403,8 +661,13 @@ run_one() {
 for b in "${builds[@]}"; do
   case "$b" in
     default) build_default ;;
-    p2parallel) build_p2 p2parallel UISA_SHADOW UISA_P2 ;;
-    p2switch) build_p2 p2switch UISA_SHADOW UISA_P2 UISA_P2_SWITCH ;;
+    p2parallel) build_p2 p2parallel 1 0 UISA_SHADOW UISA_P2 ;;
+    p2switch)   build_p2 p2switch   1 0 UISA_SHADOW UISA_P2 UISA_P2_SWITCH ;;
+    p2bparallel) build_p2 p2bparallel 1 1 UISA_SHADOW UISA_P2 UISA_P2B ;;
+    p2bswitch)   build_p2 p2bswitch   1 1 UISA_SHADOW UISA_P2 UISA_P2_SWITCH UISA_P2B UISA_P2B_SWITCH ;;
+    # orthogonal pure-2b capability (not in default signoff matrix; P2B without P2)
+    p2bonlyparallel) build_p2 p2bonlyparallel 0 1 UISA_SHADOW UISA_P2B ;;
+    p2bonlyswitch)   build_p2 p2bonlyswitch   0 1 UISA_SHADOW UISA_P2B UISA_P2B_SWITCH ;;
     *) echo "Unknown build '$b'" >&2; exit 2 ;;
   esac
 done
@@ -420,7 +683,7 @@ pids=()
 for b in "${builds[@]}"; do
   for c in "${cases[@]}"; do
     resultf="$LOGDIR/result_${b}__${c}"
-    rm -f "$resultf" "$LOGDIR/cov_${b}__${c}"
+    rm -f "$resultf" "$LOGDIR/cov_${b}__${c}" "$LOGDIR/covb_${b}__${c}"
     if [ "${BSTATUS[$b]}" != OK ]; then
       printf '%s|%s|%s|%s\n' "$b" "$c" "${BSTATUS[$b]}" "${BNOTE[$b]}" > "$resultf"
     else
@@ -438,21 +701,46 @@ rc=0
 agg_note=""
 for b in "${builds[@]}"; do
   [ "${BSTATUS[$b]}" = OK ] || continue
-  case "$b" in default) continue ;; esac
-  agg_f=0; agg_p=0; any_cov=0
-  for c in "${cases[@]}"; do
-    covf="$LOGDIR/cov_${b}__${c}"
-    [ -f "$covf" ] || continue
-    read -r fc pc < "$covf"
-    agg_f=$(( agg_f | $(to_int "$fc") ))
-    agg_p=$(( agg_p | $(to_int "$pc") ))
-    any_cov=1
-  done
-  reqf="$(to_int "$REQ_FORM_MASK")"; reqp="$(to_int "$REQ_PATH_MASK")"
-  if [ "$any_cov" -eq 0 ] || [ $(( agg_f & reqf )) -ne "$reqf" ] || \
-     [ $(( agg_p & reqp )) -ne "$reqp" ]; then
-    rc=1
-    agg_note="${agg_note}${b}: aggregate form_cov=$(printf '0x%x' "$agg_f") req=$(printf '0x%x' "$reqf") path_cov=$(printf '0x%x' "$agg_p") req=$(printf '0x%x' "$reqp"); "
+  if build_need_p2 "$b"; then
+    agg_f=0; agg_p=0; any_cov=0
+    reqf=0; reqp=0
+    [ -n "$REQ_FORM_MASK_ENV" ] && reqf="$(to_int "$REQ_FORM_MASK_ENV")"
+    [ -n "$REQ_PATH_MASK_ENV" ] && reqp="$(to_int "$REQ_PATH_MASK_ENV")"
+    for c in "${cases[@]}"; do
+      reqf=$(( reqf | $(to_int "$(case_req_form_mask "$c")") ))
+      reqp=$(( reqp | $(to_int "$(case_req_path_mask "$c")") ))
+      covf="$LOGDIR/cov_${b}__${c}"
+      [ -f "$covf" ] || continue
+      read -r fc pc < "$covf"
+      agg_f=$(( agg_f | $(to_int "$fc") ))
+      agg_p=$(( agg_p | $(to_int "$pc") ))
+      any_cov=1
+    done
+    if [ "$any_cov" -eq 0 ] || [ $(( agg_f & reqf )) -ne "$reqf" ] || \
+       [ $(( agg_p & reqp )) -ne "$reqp" ]; then
+      rc=1
+      agg_note="${agg_note}${b}: aggregate form_cov=$(printf '0x%x' "$agg_f") req=$(printf '0x%x' "$reqf") path_cov=$(printf '0x%x' "$agg_p") req=$(printf '0x%x' "$reqp"); "
+    fi
+  fi
+  if build_need_p2b "$b"; then
+    agg_f0=0; agg_f1=0; any_covb=0
+    req0="$(to_int "$REQ_P2B_PIPE0_FORM_MASK")"
+    req1="$(to_int "$REQ_P2B_PIPE1_FORM_MASK")"
+    for c in "${cases[@]}"; do
+      req0=$(( req0 | $(to_int "$(case_req_p2b_form_mask_p0 "$c")") ))
+      req1=$(( req1 | $(to_int "$(case_req_p2b_form_mask_p1 "$c")") ))
+      covbf="$LOGDIR/covb_${b}__${c}"
+      [ -f "$covbf" ] || continue
+      read -r cf0 cf1 cm0 cm1 < "$covbf"
+      agg_f0=$(( agg_f0 | $(to_int "$cf0") ))
+      agg_f1=$(( agg_f1 | $(to_int "$cf1") ))
+      any_covb=1
+    done
+    if [ "$any_covb" -eq 0 ] || [ $(( agg_f0 & req0 )) -ne "$req0" ] || \
+       [ $(( agg_f1 & req1 )) -ne "$req1" ]; then
+      rc=1
+      agg_note="${agg_note}${b}: aggregate p2b form_cov p0=$(printf '0x%x' "$agg_f0") req=$(printf '0x%x' "$req0") p1=$(printf '0x%x' "$agg_f1") req=$(printf '0x%x' "$req1"); "
+    fi
   fi
 done
 
