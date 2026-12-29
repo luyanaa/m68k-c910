@@ -241,6 +241,23 @@ function fp1_legal;
   end
 endfunction
 
+// Adjudication G.2: canonical register-field mapping for 6-bit indices.
+// idx=32 is the Pass 1 TEMP_INT window (size 1) -> (TEMP_INT, idx 0);
+// idx 33..63 are reserved and preserved as-is (current behavior).
+function [9:0] regnorm;
+  input [3:0] cls;
+  input [5:0] idx;
+  begin
+    if (idx == 6'd32) begin
+      regnorm[9:6] = `UISA_RC_TEMP_INT;
+      regnorm[5:0] = 6'd0;
+    end else begin
+      regnorm[9:6] = cls;
+      regnorm[5:0] = idx;
+    end
+  end
+endfunction
+
 wire fp_pattern_ok = fp0_sel ? fp0_legal(slot_opcode) : fp1_legal(slot_opcode);
 wire fp_round_ok   = !((slot_opcode[14:12] == 3'b101) || (slot_opcode[14:12] == 3'b110)) &&
                      !((slot_opcode[14:12] == 3'b111) &&
@@ -271,6 +288,8 @@ reg [5:0]  v_exc;
 reg        v_excv, v_priv, v_serb, v_sera;
 reg        v_illegal;
 reg [3:0]  v_role_eff;
+reg [3:0]  norm_cls;
+reg [5:0]  norm_idx;
 
 // -----------------------------------------------------------------------------
 // Main combinational decode
@@ -1658,7 +1677,7 @@ always @* begin
             endcase
             v_d_cls    = `UISA_RC_INT; v_d_idx  = {1'b0, slot_opcode[11:7]};
             v_d_vld    = (slot_opcode[11:7] != 5'd0);
-            v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, slot_opcode[19:15]}; v_s0_vld = 1'b1;
+            v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, slot_opcode[19:15]}; v_s0_vld = 1'b0;
             v_imm      = {15'b0, slot_opcode[19:15], slot_opcode[31:20]};
             v_immk     = `UISA_IK_INLINE;
             v_attrs    = 12'h200; // CSR_IMM (attributes[9])
@@ -1724,6 +1743,8 @@ end
 // -----------------------------------------------------------------------------
 always @* begin
   luop = 162'b0;
+  norm_cls = 4'd0;
+  norm_idx = 6'd0;
   luop[`UISA_LUOP_OP_CLASS]    = v_op_class;
   luop[`UISA_LUOP_FUNCTION_ID] = v_fn;
   luop[`UISA_LUOP_EXT_FUNC]    = v_ext;
@@ -1747,6 +1768,27 @@ always @* begin
   luop[`UISA_LUOP_FIRST]       = 1'b1;
   luop[`UISA_LUOP_LAST]        = ~slot_split;
   luop[`UISA_LUOP_ATTRIBUTES]  = v_attrs;
+
+  // Adjudication G.2: apply TEMP_INT normalization uniformly to every
+  // operand class/index pair (src0/src1/src2/dst/pred_src/pred_dst).
+  {norm_cls, norm_idx} = regnorm(luop[`UISA_LUOP_SRC0_CLASS], luop[`UISA_LUOP_SRC0_IDX]);
+  luop[`UISA_LUOP_SRC0_CLASS] = norm_cls;
+  luop[`UISA_LUOP_SRC0_IDX]   = norm_idx;
+  {norm_cls, norm_idx} = regnorm(luop[`UISA_LUOP_SRC1_CLASS], luop[`UISA_LUOP_SRC1_IDX]);
+  luop[`UISA_LUOP_SRC1_CLASS] = norm_cls;
+  luop[`UISA_LUOP_SRC1_IDX]   = norm_idx;
+  {norm_cls, norm_idx} = regnorm(luop[`UISA_LUOP_SRC2_CLASS], luop[`UISA_LUOP_SRC2_IDX]);
+  luop[`UISA_LUOP_SRC2_CLASS] = norm_cls;
+  luop[`UISA_LUOP_SRC2_IDX]   = norm_idx;
+  {norm_cls, norm_idx} = regnorm(luop[`UISA_LUOP_DST_CLASS], luop[`UISA_LUOP_DST_IDX]);
+  luop[`UISA_LUOP_DST_CLASS]  = norm_cls;
+  luop[`UISA_LUOP_DST_IDX]    = norm_idx;
+  {norm_cls, norm_idx} = regnorm(luop[`UISA_LUOP_PRED_SRC_CLASS], luop[`UISA_LUOP_PRED_SRC_IDX]);
+  luop[`UISA_LUOP_PRED_SRC_CLASS] = norm_cls;
+  luop[`UISA_LUOP_PRED_SRC_IDX]   = norm_idx;
+  {norm_cls, norm_idx} = regnorm(luop[`UISA_LUOP_PRED_DST_CLASS], luop[`UISA_LUOP_PRED_DST_IDX]);
+  luop[`UISA_LUOP_PRED_DST_CLASS] = norm_cls;
+  luop[`UISA_LUOP_PRED_DST_IDX]   = norm_idx;
 end
 
 assign cf_kind       = v_cf;

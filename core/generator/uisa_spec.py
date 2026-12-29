@@ -211,6 +211,23 @@ MACRO_FIELDS = [
     ("isa_meta_ref",     8),
 ]
 
+# ---------------------------------------------------------------------------
+# Pass 2a: pipe2/BJU exec payload view (doc/arch/pass2-plan.md v1.0 §3).
+# Per-consumer pruned projection of logical_uop_t — NOT the full 162-bit
+# uop, and not a second encoding: every field is a copy of the same-named
+# logical uop field, assembled by the packer at the ID->IR boundary.
+# op_class is carried for defensive typing (non-BRANCH payload in BIQ =
+# monitor violation). attributes carried in full so later consumers of the
+# same layout do not force a BIQ relayout; imm full 32-bit for m68k far
+# branches / native BJU. 57 bits total.
+# ---------------------------------------------------------------------------
+PIPE2_EXEC_FIELDS = [
+    ("op_class",    OP_CLASS_W),
+    ("function_id", FUNCTION_ID_W),
+    ("attributes",  12),
+    ("imm",         32),
+]
+
 def layout(fields):
     off, out = 0, {}
     for name, w in fields:
@@ -219,6 +236,7 @@ def layout(fields):
     return out, off
 
 LUOP_LAYOUT, LUOP_WIDTH = layout(LUOP_FIELDS)
+PIPE2_EXEC_LAYOUT, PIPE2_EXEC_WIDTH = layout(PIPE2_EXEC_FIELDS)
 MACRO_LAYOUT, MACRO_WIDTH = layout(MACRO_FIELDS)
 
 if __name__ == "__main__":

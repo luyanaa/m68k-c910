@@ -183,16 +183,83 @@ def _set(d, cls, fn):
     d["function_id"] = FN[fn]
 
 
+def _norm_reg(idx):
+    """Map a 6-bit register field to canonical (reg_class, idx).
+
+    Adjudication G.2: idx==32 (RV has no x32) is the Pass 1 TEMP_INT window
+    (size 1) -> (REG_CLASS.TEMP_INT, 0).  idx 0..31 stay INT/idx; idx 33..63
+    are reserved and preserved as INT/idx."""
+    raw = int(idx) & 0x3F
+    if raw == 32:
+        return REG_CLASS["TEMP_INT"], 0
+    return REG_CLASS["INT"], raw
+
+
 def _src(d, n, idx, vld=True):
-    d["src%d_class" % n] = REG_CLASS["INT"]
-    d["src%d_idx" % n] = idx & 0x3F
+    cls, stored = _norm_reg(idx)
+    d["src%d_class" % n] = cls
+    d["src%d_idx" % n] = stored
     d["src%d_vld" % n] = 1 if vld else 0
 
 
 def _dst(d, idx, intent=True):
-    d["dst_class"] = REG_CLASS["INT"]
-    d["dst_idx"] = (idx & 0x3F) if intent else 0
-    d["dst_vld"] = 1 if (intent and idx != 0) else 0
+    if not intent:
+        d["dst_class"] = REG_CLASS["INT"]
+        d["dst_idx"] = 0
+        d["dst_vld"] = 0
+        return
+    raw = int(idx) & 0x3F
+    cls, stored = _norm_reg(raw)
+    d["dst_class"] = cls
+    d["dst_idx"] = stored
+    # Raw TEMP_INT idx=32 is a real temp register (not x0), so it keeps
+    # write-intent validity even though canonical stored idx becomes 0.
+    d["dst_vld"] = 1 if raw != 0 else 0
+
+
+def normalize_operand_fields(d):
+    """Apply G.2 TEMP_INT normalization uniformly across all operand fields.
+
+    Public helper for callers that overlay legacy 6-bit IR register fields
+    (e.g. packer overlay, or golden selftest overlay vectors).  Any operand
+    (src0/1/2, dst, pred_src, pred_dst) carrying idx==32 becomes
+    reg_class=TEMP_INT, idx=0; validity bits are preserved.
+    """
+    for pref in ("src0", "src1", "src2", "dst", "pred_src", "pred_dst"):
+        if d.get(pref + "_idx", 0) == 32:
+            d[pref + "_class"] = REG_CLASS["TEMP_INT"]
+            d[pref + "_idx"] = 0
+    return d
+
+
+def _apply_operand_overlay(d, overlay):
+    """Optional Pass 1 legacy-IR operand overlay (selftest/packer simulation).
+
+    `overlay` is a dict of operand field names (src0_idx, dst_vld, ...) whose
+    raw 6-bit register indices are normalized by G.2 after overlay.
+    """
+    if not overlay:
+        return d
+    idx_keys = {"src0_idx", "src1_idx", "src2_idx", "dst_idx",
+                "pred_src_idx", "pred_dst_idx"}
+    vld_keys = {"src0_vld", "src1_vld", "src2_vld", "dst_vld",
+                "pred_src_vld", "pred_dst_vld"}
+    for k, v in overlay.items():
+        if k in idx_keys:
+            raw = int(v) & 0x3F
+            pref = k[:-4]
+            cls, stored = _norm_reg(raw)
+            d[pref + "_class"] = cls
+            d[pref + "_idx"] = stored
+            # Raw TEMP_INT (idx=32) is a real temp, not x0: a dst overlay
+            # implies write-intent validity unless vld is overlaid explicitly.
+            if pref == "dst" and raw == 32 and "dst_vld" not in overlay:
+                d["dst_vld"] = 1
+        elif k in vld_keys:
+            d[k] = 1 if v else 0
+        else:
+            raise ValueError("unsupported overlay field: %r" % (k,))
+    return normalize_operand_fields(d)
 
 
 def _imm(d, value, kind="INLINE"):
@@ -1033,10 +1100,11 @@ def _decode32(op, ctx, inst_len, role=ROLE_NORMAL):
                 d["attributes"] = 0
             else:
                 # adjudication B1: imm[11:0]=csr, imm[16:12]=zimm zero-ext;
-                # src0 still mirrors the opcode rs1 field (zimm carrier);
-                # attributes[9]=CSR_IMM marks immediate form.
+                # adjudication G.1: rs1 field is zimm, not a register read ->
+                # src0_vld=0 (idx is still emitted as the rs1 field value;
+                # zimm remains in imm[16:12]); attributes[9]=CSR_IMM.
                 zimm = (op >> 15) & 0x1F
-                _src(d, 0, rs1, True)
+                _src(d, 0, rs1, False)
                 _imm(d, csr | (zimm << 12))
                 d["attributes"] = ATTR_CSR_IMM
             d["operand_size"] = OPERAND_SIZE["B64"]
@@ -1354,7 +1422,7 @@ def _sync_pseudo(op, inst_len):
     return d
 
 
-def decode(opcode32, length4, ctx=None, role=0):
+def decode(opcode32, length4, ctx=None, role=0, overlay=None):
     """Decode one post-split RV64 slot.
 
     opcode32: 32-bit opcode word (or 16-bit compressed value in low bits)
@@ -1363,6 +1431,9 @@ def decode(opcode32, length4, ctx=None, role=0):
     role    : slot_role encoding (ADAPTER-PORTS.md §3.2 / adjudication §C):
               0=NORMAL, 1=PSEUDO_AUIPC, 2=LINK_JMP, 3=AMO_LR, 4=AMO_SC,
               5=AMO_LOAD, 6=AMO_ALU, 7=AMO_STORE, 8=FENCE_PIECE
+    overlay : optional dict of legacy-IR operand overlay fields
+              (e.g. {"src2_idx": 32, "src2_vld": 1}); raw 6-bit indices are
+              normalized per adjudication G.2 (idx==32 -> TEMP_INT, idx=0).
     """
     ctx = ctx or {}
     c = {
@@ -1381,15 +1452,19 @@ def decode(opcode32, length4, ctx=None, role=0):
     # Legacy pseudo opcodes are recognized by opcode regardless of role and
     # (for split compressed pieces) regardless of slot length.
     if (op & 0x7F) == 0x1F:  # 7'b0011111 pseudo-AUIPC
-        return _pseudo_auipc(op, inst_len)
-    if op == 0x01b0000b:     # synthetic sync.is fence-expander trailer
-        return _sync_pseudo(op, inst_len)
-
-    if not length4:
-        return _decode16(op & 0xFFFF, c, role)
-    if (op & 3) != 3:
-        return _illegal(4)
-    return _decode32(op, c, 4, role)
+        d = _pseudo_auipc(op, inst_len)
+    elif op == 0x01b0000b:   # synthetic sync.is fence-expander trailer
+        d = _sync_pseudo(op, inst_len)
+    elif not length4:
+        d = _decode16(op & 0xFFFF, c, role)
+    elif (op & 3) != 3:
+        d = _illegal(4)
+    else:
+        d = _decode32(op, c, 4, role)
+    d = normalize_operand_fields(d)
+    if overlay:
+        d = _apply_operand_overlay(d, overlay)
+    return d
 
 
 # ---------------------------------------------------------------------------
@@ -1499,15 +1574,15 @@ def main(argv=None):
 def _selftest():
     cases = 0
 
-    def expect(opcode, length4, ctx, role=0, **exp):
+    def expect(opcode, length4, ctx, role=0, overlay=None, **exp):
         nonlocal cases
-        got = decode(opcode, length4, ctx, role)
+        got = decode(opcode, length4, ctx, role, overlay)
         keys = set(exp.keys())
         bad = [k for k in keys if got.get(k) != exp[k]]
         if bad:
             raise AssertionError(
-                "case %d op=%08x len=%s ctx=%r role=%d mismatch: %s\n  got=%r" % (
-                    cases + 1, opcode, "4" if length4 else "2", ctx, role,
+                "case %d op=%08x len=%s ctx=%r role=%d overlay=%r mismatch: %s\n  got=%r" % (
+                    cases + 1, opcode, "4" if length4 else "2", ctx, role, overlay,
                     ", ".join("%s exp=%r got=%r" % (k, exp[k], got.get(k)) for k in bad),
                     {k: got[k] for k in sorted(exp.keys())}))
         cases += 1
@@ -1675,13 +1750,13 @@ def _selftest():
            function_id=FN["CSR_RW"], src0_idx=2, src0_vld=1,
            dst_idx=1, dst_vld=1, imm=0x300, imm_kind=IMM_KIND["INLINE"],
            attributes=0)
-    # csrsi x1, 0x300, 5 (immediate form strategy same as csrrwi)
+    # csrsi x1, 0x300, 5 (immediate form; G.1: src0_vld=0, field idx kept)
     expect(0x3002e0f3, True, ok_ctx,
-           function_id=FN["CSR_RS"], src0_idx=5, src0_vld=1, dst_idx=1,
+           function_id=FN["CSR_RS"], src0_idx=5, src0_vld=0, dst_idx=1,
            imm=(0x300 | (5 << 12)), attributes=ATTR_CSR_IMM)
-    # csrrwi x1, 0x300, 5
+    # csrrwi x1, 0x300, 5 (G.1: src0_vld=0, field idx kept)
     expect(0x3002d0f3, True, ok_ctx,
-           function_id=FN["CSR_RW"], src0_idx=5, src0_vld=1, dst_idx=1,
+           function_id=FN["CSR_RW"], src0_idx=5, src0_vld=0, dst_idx=1,
            imm=0x300 | (5 << 12), attributes=ATTR_CSR_IMM)
     # csr funct3=100 illegal
     expect(0x30004073, True, ok_ctx, op_class=OP_CLASS["ILLEGAL"])
@@ -2140,6 +2215,66 @@ def _selftest():
            op_class=OP_CLASS["BARRIER"], function_id=FN["CACHEOP"],
            src0_idx=1, src0_vld=1, attributes=(1 << 8),
            ext_func=(w_dc_iva >> 15) & 0x7FF)
+
+    # ---- G.1: CSR immediate forms src0_vld=0, reg forms unchanged ----
+    # all three immediate CSR ops (src0_vld=0; rs1 field idx still emitted)
+    for w_csr, w_fn in (
+            (0x3002d0f3, FN["CSR_RW"]),   # csrrwi zimm=5
+            (0x3002e0f3, FN["CSR_RS"]),   # csrrsi zimm=5
+            (0x3002f0f3, FN["CSR_RC"])):  # csrrci zimm=5
+        expect(w_csr, True, ok_ctx,
+               op_class=OP_CLASS["SYSTEM"], function_id=w_fn,
+               src0_vld=0, src0_idx=5, dst_idx=1, dst_vld=1,
+               imm=(0x300 | (5 << 12)), attributes=ATTR_CSR_IMM,
+               privileged=1, serial_before=1, serial_after=1)
+    # register CSR form unchanged: src0_vld=1, idx=rs1
+    expect(0x300110f3, True, ok_ctx,
+           function_id=FN["CSR_RW"], src0_idx=2, src0_vld=1,
+           dst_idx=1, dst_vld=1, imm=0x300, attributes=0,
+           privileged=1, serial_before=1, serial_after=1)
+
+    # ---- G.2: TEMP_INT normalization (idx==32 -> TEMP_INT, idx=0) ----
+    # AMO_STORE piece (role 7): legacy split store data sits in temp32 and is
+    # overlaid onto src2 (G.3); raw idx=32 must normalize to TEMP_INT/idx=0.
+    expect(0x063120af, True, ok_ctx, role=ROLE_AMO_STORE,
+           overlay={"src2_idx": 32},
+           op_class=OP_CLASS["STORE_ADDR"], function_id=FN["ST"],
+           src0_idx=2, src0_vld=1,
+           src2_class=REG_CLASS["TEMP_INT"], src2_idx=0, src2_vld=1,
+           src1_vld=0, dst_vld=0, operand_size=OPERAND_SIZE["B32"])
+    # AMO_ALU synthetic opcode (role 6, addi x0,x0,0) with zeroed register
+    # fields overlaid to temp32 for src0/dst -> TEMP_INT/idx=0, vld preserved
+    expect(0x00000013, True, ok_ctx, role=ROLE_AMO_ALU,
+           overlay={"src0_idx": 32, "src0_vld": 1, "dst_idx": 32, "dst_vld": 1},
+           op_class=OP_CLASS["INT_ALU"], function_id=FN["ADD"],
+           src0_class=REG_CLASS["TEMP_INT"], src0_idx=0, src0_vld=1,
+           dst_class=REG_CLASS["TEMP_INT"], dst_idx=0, dst_vld=1,
+           imm=0, imm_kind=IMM_KIND["INLINE"])
+    # Synthetic split addi (split_short type2/3 rewritten index-update piece):
+    # addi x10,x10,16 with legacy temp32 operands overlaid on src0/dst.
+    w_split_addi = _enc_i(16, 10, 0, 10, 0x13)
+    expect(w_split_addi, True, ok_ctx,
+           overlay={"src0_idx": 32, "dst_idx": 32},
+           op_class=OP_CLASS["INT_ALU"], function_id=FN["ADD"],
+           src0_class=REG_CLASS["TEMP_INT"], src0_idx=0, src0_vld=1,
+           dst_class=REG_CLASS["TEMP_INT"], dst_idx=0, dst_vld=1,
+           imm=16, imm_kind=IMM_KIND["INLINE"])
+    # idx 33..63 remain reserved (not remapped to TEMP_INT)
+    expect(w_split_addi, True, ok_ctx, overlay={"src0_idx": 33},
+           src0_class=REG_CLASS["INT"], src0_idx=33, src0_vld=1)
+    # pred operands follow the same uniform G.2 rule (helper check)
+    d_pred = decode(w_split_addi, True, ok_ctx)
+    d_pred["pred_src_class"] = REG_CLASS["INT"]
+    d_pred["pred_src_idx"] = 32
+    d_pred["pred_dst_class"] = REG_CLASS["INT"]
+    d_pred["pred_dst_idx"] = 32
+    normalize_operand_fields(d_pred)
+    if not (d_pred["pred_src_class"] == REG_CLASS["TEMP_INT"] and
+            d_pred["pred_src_idx"] == 0 and
+            d_pred["pred_dst_class"] == REG_CLASS["TEMP_INT"] and
+            d_pred["pred_dst_idx"] == 0):
+        raise AssertionError("pred TEMP_INT normalization failed: %r" % d_pred)
+    cases += 1
 
     print("golden_rv64 selftest: %d cases PASS" % cases)
     return 0

@@ -405,7 +405,7 @@ BJU conditions and comparisons are at `ct_iu_bju.v:640-666`; `bju_inst_condbr = 
 | Sel | Condition | Format / instruction | `pipe2_decd_offset[20:0]` (verbatim RTL) |
 |---:|---|---|---|
 | 0 | `op[3:0] == 4'b1111` | JAL (`opcode 1101111`) | `{op[31], op[19:12], op[20], op[30:21], 1'b0}` (`:81-82`) |
-| 1 | `op[3:0] == 4'b0111` | JALR (`opcode 1100111`) | `{{9{op[31]}}, op[31:20]}` (signed 12; bit0=0) (`:83`) |
+| 1 | `op[3:0] == 4'b0111` | JALR (`opcode 1100111`) | `{{9{op[31]}}, op[31:20]}` (signed 12; **bit0 = op[20], NOT always 0** — JALR target adds `offset[11:0]` unshifted, `ct_iu_bju.v:698-699`; erratum fixed 2026-12-29 per oracle Pass-2 review) (`:83`) |
 | 2 | `op[3:0] == 4'b0011` | B-type branches (`opcode 1100011`) | `{{8{op[31]}}, op[31], op[7], op[30:25], op[11:8], 1'b0}` (`:84-86`) |
 | 3 | `{op[15:14],op[1:0]} == 4'b10_01` | C.J (`op[15:14]=10`, quadrant 01) | `{{9{op[12]}}, op[12], op[8], op[10:9], op[6], op[7], op[2], op[11], op[5:3], 1'b0}` (CJ 12-bit) (`:87-91`) |
 | 4 | `{op[15:14],op[1:0]} == 4'b11_01` | C.BEQZ/C.BNEZ (`op[15:14]=11`, quadrant 01) | `{{12{op[12]}}, op[12], op[6:5], op[2], op[11:10], op[4:3], 1'b0}` (CB 9-bit) (`:92-94`) |

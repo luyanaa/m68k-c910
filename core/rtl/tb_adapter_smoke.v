@@ -21,6 +21,11 @@ module tb_adapter_smoke;
   wire         serial_before;
   wire         serial_after;
   wire [4:0]   inst_len;
+  // G.2 shared normalizer probes (hierarchical calls into adapter function)
+  wire [9:0]   g2_src32  = dut.regnorm(luop[`UISA_LUOP_SRC0_CLASS], 6'd32);
+  wire [9:0]   g2_dst32  = dut.regnorm(luop[`UISA_LUOP_DST_CLASS], 6'd32);
+  wire [9:0]   g2_pred32 = dut.regnorm(luop[`UISA_LUOP_PRED_SRC_CLASS], 6'd32);
+  wire [9:0]   g2_idx33  = dut.regnorm(luop[`UISA_LUOP_SRC0_CLASS], 6'd33);
 
   ct_idu_uop_rv64 dut (
     .slot_opcode(slot_opcode),
@@ -164,6 +169,24 @@ module tb_adapter_smoke;
     run(32'h000070d7, 1'b1, T_SPECIAL, 1'b0, 4'd0, 2'b00, 3'b000, 1'b0, 1'b0); // vsetvli, vill=0
     // synthetic sync pseudo
     run(32'h01b0000b, 1'b1, T_LSU, 1'b0, 4'd8, 2'b00, 3'b000, 1'b0, 1'b0); // sync.is pseudo
+
+    // Round-4 adjudication §G new cases
+    // G.1: CSR immediate forms src0_vld=0 with CSR_IMM attr + zimm imm[16:12]
+    run(32'h3002d0f3, 1'b1, T_SPECIAL, 1'b0, 4'd0, 2'b00, 3'b000, 1'b0, 1'b0); // csrrwi x1,0x300,5
+    run(32'h3002e0f3, 1'b1, T_SPECIAL, 1'b0, 4'd0, 2'b00, 3'b000, 1'b0, 1'b0); // csrrsi x1,0x300,5
+    run(32'h3002f0f3, 1'b1, T_SPECIAL, 1'b0, 4'd0, 2'b00, 3'b000, 1'b0, 1'b0); // csrrci x1,0x300,5
+    // CSR register forms unchanged: src0_vld=1, idx=rs1
+    run(32'h305110f3, 1'b1, T_SPECIAL, 1'b0, 4'd0, 2'b00, 3'b000, 1'b0, 1'b0); // csrrw x1,0x305,x2
+    run(32'h305120f3, 1'b1, T_SPECIAL, 1'b0, 4'd0, 2'b00, 3'b000, 1'b0, 1'b0); // csrrs x1,0x305,x2
+    run(32'h305130f3, 1'b1, T_SPECIAL, 1'b0, 4'd0, 2'b00, 3'b000, 1'b0, 1'b0); // csrrc x1,0x305,x2
+    // G.2: AMO split synthetic addi piece (0x00000013 role=6) and normalizer check
+    run(32'h00000013, 1'b1, T_ALU, 1'b1, 4'd6, 2'b00, 3'b000, 1'b0, 1'b0); // AMO_ALU synthetic addi
+    $display("T%0d G2_NORM src32=%0d/%0d dst32=%0d/%0d pred32=%0d/%0d idx33=%0d/%0d",
+             testno, g2_src32[9:6], g2_src32[5:0], g2_dst32[9:6], g2_dst32[5:0],
+             g2_pred32[9:6], g2_pred32[5:0], g2_idx33[9:6], g2_idx33[5:0]);
+    testno = testno + 1;
+    // normal x0/x31 operands unchanged
+    run(32'h01f00fb3, 1'b1, T_ALU, 1'b0, 4'd0, 2'b00, 3'b000, 1'b0, 1'b0); // add x31,x0,x31
 
     // Round-3 adjudication §F repro cases
     run(32'h00008082, 1'b0, T_BJU, 1'b0, 4'd0, 2'b00, 3'b000, 1'b0, 1'b0); // c.jr x1: imm=0 INLINE

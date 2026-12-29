@@ -67,10 +67,11 @@ README §3.1 的 `sequential_pc/context_id/fetch_tag` 与本文差异**待 Pass 
 | macro_ref | 4 | packet 内 macro 索引（配合 first/连续性不变量） |
 | group_seq | 6 | macro 内 µop 序号，跨周期连续（AMO 5 piece 2 周期） |
 | first/last | 2 | macro 边界（**不**等于 legacy IR_SPLIT/SPLIT_LAST，映射表见 §6） |
-| attributes | 8 | ISA 中性属性位（ordering/exclusive/predicated/move-hint…），细节由生成器分配 |
+| attributes | 12 | ISA 中性属性位（位分配见 uisa_spec.py 注释）（ordering/exclusive/predicated/move-hint…），细节由生成器分配 |
 
-合计 ≈ 158 bit/slot（v0.1 为 110；增长来自 oracle 修正：ext_func/pred/
-imm 内联/macro_ref）。**位宽是预算，由生成器按配置裁剪**（无 FP/向量配置
+合计 162 bit/slot（v0.1 为 110；增长来自 oracle 修正与三轮裁决：
+ext_func/pred/imm 内联/macro_ref/attributes 12bit。机器可读事实源：
+core/generator/uisa_spec.py，本文位宽均为派生引用。）**位宽是预算，由生成器按配置裁剪**（无 FP/向量配置
 可裁 ext_func/pred）。热点路径在 physical_uop 层再三分（hot/exec/cold），
 logical 层不在时序关键路径上长期存在。
 

@@ -310,6 +310,25 @@
 `define UISA_LUOP_ATTRIBUTES_LO                     150
 `define UISA_LUOP_ATTRIBUTES_W                      12
 
+// ---- pipe2/BJU exec payload view (Pass 2a) ----
+`define UISA_P2X_WIDTH               57
+`define UISA_P2X_OP_CLASS            4:0
+`define UISA_P2X_OP_CLASS_HI                     4
+`define UISA_P2X_OP_CLASS_LO                     0
+`define UISA_P2X_OP_CLASS_W                      5
+`define UISA_P2X_FUNCTION_ID         12:5
+`define UISA_P2X_FUNCTION_ID_HI                     12
+`define UISA_P2X_FUNCTION_ID_LO                     5
+`define UISA_P2X_FUNCTION_ID_W                      8
+`define UISA_P2X_ATTRIBUTES          24:13
+`define UISA_P2X_ATTRIBUTES_HI                     24
+`define UISA_P2X_ATTRIBUTES_LO                     13
+`define UISA_P2X_ATTRIBUTES_W                      12
+`define UISA_P2X_IMM                 56:25
+`define UISA_P2X_IMM_HI                     56
+`define UISA_P2X_IMM_LO                     25
+`define UISA_P2X_IMM_W                      32
+
 // ---- macro_t layout ----
 `define UISA_MACRO_WIDTH               47
 `define UISA_MACRO_PC_OFF            14:0

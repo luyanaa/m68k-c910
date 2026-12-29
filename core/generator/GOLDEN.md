@@ -7,7 +7,8 @@ are hard-coded.
 ## 1. Interface
 
 ```python
-decode(opcode32: int, length4: bool, ctx: dict = None, role: int = 0) -> dict
+decode(opcode32: int, length4: bool, ctx: dict = None, role: int = 0,
+       overlay: dict = None) -> dict
 ```
 
 - `length4=True` -> 4-byte instruction; `opcode32` is the 32-bit word.
@@ -18,6 +19,10 @@ decode(opcode32: int, length4: bool, ctx: dict = None, role: int = 0) -> dict
   `doc/arch/pass1-adjudication.md` §C and `core/rtl/ADAPTER-PORTS.md` §3.2:
   `0=NORMAL, 1=PSEUDO_AUIPC, 2=LINK_JMP, 3=AMO_LR, 4=AMO_SC, 5=AMO_LOAD,
   6=AMO_ALU, 7=AMO_STORE, 8=FENCE_PIECE`.  Default 0.
+- `overlay`: optional Pass 1 legacy-IR operand overlay dict (keys like
+  `src2_idx`, `dst_vld`); raw 6-bit register indices are normalized per G.2
+  (idx==32 -> TEMP_INT, idx=0).  Default `None`; used by packer-overlay
+  simulation/selftest without changing opcode decoding.
 - Output keys are exactly `uisa_spec.LUOP_LAYOUT` field names plus macro
   sidebands `cf_kind`, `exc_class`, `exc_vld`, `privileged`, `serial_before`,
   `serial_after`, `inst_len`.
@@ -34,7 +39,7 @@ python3 core/generator/golden_rv64.py [--selftest] [--fs N] [--frm N] [--vill] [
 Each input line: `[c_]<hex> [key=value ...]` (whitespace/comma separated;
 `#`/`//` comments allowed), stdin if `FILE` omitted.  Supported overrides:
 `fs=`, `frm=`, `vill=`, `cskyee=`, `len=2`/`len=4`, `role=`.  One JSON object
-per input line with all decoded fields.  `--selftest` runs 171 embedded
+per input line with all decoded fields.  `--selftest` runs 180 embedded
 directed cases.
 
 ## 2. Coverage checklist
@@ -188,9 +193,10 @@ already rules.  Summary of the adopted items:
   `[7]` UNSUPPORTED (FP/VECTOR); `[8]` cache_mmu; `[9]` CSR_IMM; `[11:10]`
   reserved.  (Adjudication A, B1, B12; matches uisa_spec.py comments.)
 - **CSR**: `imm[11:0]=csr`, `imm[16:12]=zimm` zero-extended, upper bits 0;
-  immediate form marks `attributes[9]=1` and still emits `src0` from the
-  opcode rs1 field (zimm carrier, valid=1); register form `attributes[9]=0`
-  and `imm[16:12]=0`.  (B1)
+  immediate form marks `attributes[9]=1` and emits `src0_vld=0` (adjudication
+  G.1: rs1 field is zimm, not a register read; the field value is still
+  emitted in `src0_idx` as non-valid metadata, class INT); register form
+  `attributes[9]=0`, `src0_vld=1`, `imm[16:12]=0`.  (B1 + G.1)
 - **FENCE**: `imm=(fm<<8)|(pred<<4)|succ`, `imm_kind=INLINE`, `ext_func=0`.
   (B2)
 - **SFENCE.VMA**: `src0=rs1`, `src1=rs2` as-decoded valid=1 (x0 included),
@@ -234,6 +240,18 @@ already rules.  Summary of the adopted items:
 - **x0 rule**: explicit x0 source keeps `valid=1, idx=0`; destination
   `valid = write_intent AND rd != 0`; compressed expansions canonicalize
   legacy vld quirks (e.g. C.BEQZ src1=x0 valid=1).
+- **TEMP_INT rule (adjudication G.2)**: any operand register field with raw
+  6-bit index **idx==32** (RV has no x32) normalizes uniformly to
+  `reg_class=REG_CLASS["TEMP_INT"], idx=0` across `src0/src1/src2/dst/
+  pred_src/pred_dst`, preserving the valid bit.  Raw idx 0..31 remain
+  `REG_CLASS["INT"]`; idx 33..63 remain reserved (kept as INT/raw idx).
+  A raw dst idx=32 keeps write-intent validity (`dst_vld=1` if intent, since
+  it is a real temp register, not x0).  Golden applies this in `_src`/`_dst`
+  and in the public `normalize_operand_fields()` helper; `decode()` also
+  accepts an optional `overlay=` dict (legacy-IR operand overlay fields, e.g.
+  `{"src2_idx": 32, "src2_vld": 1}`) and normalizes overlaid indices the same
+  way.  FP/vector temp indices (freg32/vreg32) are outside Pass 1 FP semantics
+  and remain a registered known gap.
 - **Result/operand widths** (ADAPTER-PORTS §4, kept consistent): `W32` for
   RV64 word ALU/MUL/DIV/shift and `revw`; `SEXT` for signed byte/half/word
   loads, `ext`, and AMO/LR word; `ZEXT` for unsigned loads, `extu`, `tst`;
@@ -295,7 +313,7 @@ Resolved per `doc/arch/pass1-adjudication.md` (no longer open):
 - **Gap 4 (EXT/EXTU imm loses lsb)** — resolved: `imm[5:0]=lsb`,
   `imm[11:6]=width-1` per B4.
 - **Gap 5 (CSR imm packing)** — resolved: imm[11:0]=csr, imm[16:12]=zimm;
-  immediate form flagged by attributes[9] per B1.
+  immediate form flagged by attributes[9] per B1; src0_vld=0 fix per G.1.
 - **Gap 6 (macro sideband mapping)** — resolved for adjudicated items
   (`pc_src` B10, attributes B12, CSR privileged/serial per F.1); remaining
   cf_kind/serial/privileged policy per §4 is retained and consistent.
@@ -324,7 +342,9 @@ Still noted / remaining:
   1. B10 (`pc_src=1` for all jumps incl. JALR/JR rd=0) was not listed in the
      repair checklist; golden now follows B10.
   2. B1's note that CSR immediate form still emits `src0` from the rs1 field
-     (zimm carrier) is implemented; the checklist only named attributes[9].
+     (zimm carrier) is **superseded by G.1**: golden now emits `src0_vld=0`
+     for csrrwi/csrrsi/csrrci (field idx still emitted as non-valid metadata);
+     register CSR forms unchanged (`src0_vld=1`).
   3. AMO split-role pieces carry `attributes[4/5]=aq/rl` decoded from the raw
      opcode bits; adjudication B9 explicitly names aq/rl attributes for the
      raw ATOMIC representation and §C does not mention them for role pieces.
@@ -341,10 +361,13 @@ Still noted / remaining:
 ## 7. Validation performed
 
 - `python3 core/generator/golden_rv64.py --selftest` -> exit 0
-  (171 embedded directed assertions; covers base/M/A/C, role-specific AMO
+  (180 embedded directed assertions; covers base/M/A/C, role-specific AMO
   pieces, LINK_JMP dst suppression, pseudo min/max raw-illegal / AMO_ALU-legal,
   srriw bit25 legal/illegal, pseudo-AUIPC imm=4/2, CSR imm attribute + all six
-  CSR sideband cases, EXT lsb packing, FENCE imm packing, attributes[7]/[8]/
-  [9], HINT/reserved, T-Head customs/memidx/cache/sync, FP/vector gating).
+  CSR sideband cases, G.1 CSR imm src0_vld=0 for all three imm ops + reg-form
+  unchanged, G.2 TEMP_INT idx32 normalization on AMO-piece and synthetic-split
+  addi vectors + pred field helper + reserved idx33, EXT lsb packing, FENCE
+  imm packing, attributes[7]/[8]/[9], HINT/reserved, T-Head customs/memidx/
+  cache/sync, FP/vector gating).
 - 100k random 32-bit + 100k random 16-bit decodes complete without exception;
   output key set equals `LUOP_LAYOUT + sidebands` exactly.

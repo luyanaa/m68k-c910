@@ -130,3 +130,35 @@ Lane A full 首跑：844/181,549（0.46%），106 组 5 簇。逐簇裁决：
    采 spec 行为为 canonical 以利未来向量配置。**adapter 修复**。
 6. 文档勘误：pass1-contract.md §2.1 luop 宽度 157→161（[161:0]）；
    ADAPTER-PORTS.md §1 同。orchestrator/adapter 各修自家文档。
+
+## G. 补充裁决（2026-12-29 第四轮，oracle Pass 1 门评审发现）
+
+1. **CSR imm form 的 src0_vld 规则修正（语义危险修复）**：csrrwi/csrrsi/csrrci
+   的 rs1 字段是 zimm 立即数而非寄存器读——`src0_vld` 必须为 **0**（原规则
+   valid=1 + idx=zimm 会让 rename 制造虚假寄存器依赖）。zimm 仍携于
+   `imm[16:12]`，`attributes[9]=CSR_IMM` 不变。adapter/golden 同步修，Lane A 重跑。
+2. **TEMP_INT 通用规则**：寄存器字段 idx=32（RV 无 x32）**一律**译为
+   `reg_class=TEMP_INT, idx=0`（temp 窗口 Pass 1 尺寸=1）。适用于所有
+   src/dst/pred 操作数与所有指令形态（split 合成 addi、AMO pieces 等）。
+   idx 33-63 保留。packer overlay 同样规则。FP/向量 temp（freg32/vreg32）
+   Pass 1 不覆盖（FP 语义范围外），登记为已知缺口。
+3. **AMO_STORE src2 修复（现役 bug）**：legacy split 中 amostore 的存储数据
+   在 temp32（`ct_idu_id_split_long.v:1347-1348`）而非原 opcode rs2——但 opcode
+   字段未重写，须由 packer 从 legacy IR 字 overlay。monitor 增强为
+   逐字段 src/dst 比对（本可提前抓获）。overlay 机制在 Pass 1 内接受，
+   Pass 2+/microcode 直接发射时消解。
+4. **ATOMIC 澄清（spec 矛盾消除）**：raw AMO 的 ATOMIC 表示是**架构canonical
+   表示**（测试与将来单 µop LSU 原子的目标形）；C910 实现路径永远走 split
+   piece 展开。uop-spec §2 ATOMIC 注释修订：非「保留未用」而是「canonical
+   架构表示 + 未来硬件选项」。
+5. **pcall/rts both-true 问题登记**：legacy `x_pcall`/`x_rts` 是独立位且可同时
+   为真（如 `jalr x1,0(x5)`）；cf_kind 单值无法完整表达。Pass 2 第二阶段
+   （metadata cutover）必须定义派生表或 hint 属性位并验证——列为 Pass 2
+   范围项而非现状修复。
+6. **mon 的 SV `final` 块**：monitor 是 ifdef 门控纯验证组件，不入综合网表；
+   作为「验证侧 SV 例外」文档化（D1 的精神是数据通路 Verilog-2001）。
+7. **文档漂移修正**：uop-spec/pass1-contract 的 158bit/8bit attributes 陈旧
+   表述改为引用 uisa_spec.py 为唯一事实源。
+8. **vill deviation 的 monitor 盲区**：adapter 可对 vset* 报合法 VECTOR 而
+   legacy 置 IR_ILLEGAL——monitor 增加显式 exception-path 分歧计数（不视同
+   违例，但须可观测）。exception 通路 cutover 前必须重审 canonical vs vendor。
