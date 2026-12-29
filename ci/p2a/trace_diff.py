@@ -19,10 +19,24 @@ import argparse
 import sys
 
 
-def parse_trace(path):
+# Post-reset spurious-retire filter: verilator randReset(2) consumes its
+# random sequence per variable in elaboration order, so builds with different
+# register counts (payload transport volumes) give shared state different
+# initial garbage.  During the first few post-reset cycles the RTU retire
+# pipeline drains that X-init state and may emit spurious retire/writeback
+# valids (observed: exactly 3 records at cycle 1, PCs/WBs random garbage).
+# These records are artifact, not architecture: they never recur beyond a
+# few cycles and the genuine stream begins ~cycle 2092 in every build.
+# Filtering records below WARMUP_CUTOFF removes them; the genuine-program
+# margin is >1000 cycles in all current cases.  Filtered counts are reported.
+WARMUP_CUTOFF = 1024
+
+
+def parse_trace(path, cutoff=WARMUP_CUTOFF):
     rets = []   # (cycle, slot, pc)
     wbs = []    # (cycle, pipe, preg, data)
     bad = []
+    n_filtered = 0
     with open(path, "r") as f:
         for lineno, raw in enumerate(f, 1):
             line = raw.strip()
@@ -31,17 +45,25 @@ def parse_trace(path):
             t = line.split()
             if t[0] == "RET" and len(t) == 4:
                 try:
-                    rets.append((int(t[1]), int(t[2]), int(t[3], 16)))
+                    rec = (int(t[1]), int(t[2]), int(t[3], 16))
+                    if rec[0] < cutoff:
+                        n_filtered += 1
+                    else:
+                        rets.append(rec)
                 except ValueError:
                     bad.append((lineno, line))
             elif t[0] == "WB" and len(t) == 5:
                 try:
-                    wbs.append((int(t[1]), t[2], int(t[3], 16), int(t[4], 16)))
+                    rec = (int(t[1]), t[2], int(t[3], 16), int(t[4], 16))
+                    if rec[0] < cutoff:
+                        n_filtered += 1
+                    else:
+                        wbs.append(rec)
                 except ValueError:
                     bad.append((lineno, line))
             else:
                 bad.append((lineno, line))
-    return rets, wbs, bad
+    return rets, wbs, bad, n_filtered
 
 
 def fmt_ctx(seq, idx, before=3, after=3):
@@ -75,8 +97,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     try:
-        a_ret, a_wb, a_bad = parse_trace(args.file_a)
-        b_ret, b_wb, b_bad = parse_trace(args.file_b)
+        a_ret, a_wb, a_bad, a_filt = parse_trace(args.file_a)
+        b_ret, b_wb, b_bad, b_filt = parse_trace(args.file_b)
     except OSError as e:
         sys.stderr.write("trace_diff: %s\n" % e)
         return 2
@@ -88,8 +110,8 @@ def main(argv=None):
             sys.stderr.write("  %s\n" % txt)
         return 2
 
-    print("trace_diff: A RET=%d WB=%d | B RET=%d WB=%d" %
-          (len(a_ret), len(a_wb), len(b_ret), len(b_wb)))
+    print("trace_diff: A RET=%d WB=%d | B RET=%d WB=%d (warmup-filtered A=%d B=%d)" %
+          (len(a_ret), len(a_wb), len(b_ret), len(b_wb), a_filt, b_filt))
 
     # retire stream compares (slot, pc); optionally cycle too
     if args.cycles:

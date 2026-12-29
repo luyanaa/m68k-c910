@@ -34,7 +34,8 @@ ln -sfn "$SMART/tests" "$RUNROOT/tests"
 
 if [ "$#" -eq 0 ]; then
   cases=(hello_world ISA_IMAC p2a_branch_matrix p2a_branch_compress p2a_branch_linksplit p2a_biq_fill \
-         p2b_alu_matrix p2b_muldiv_storm p2b_aiq_fill p2b_cmp_forms p2b_dlb_pressure)
+         p2b_alu_matrix p2b_muldiv_storm p2b_aiq_fill p2b_cmp_forms p2b_dlb_pressure \
+         p2b_expt_matrix)
 else
   cases=("$@")
 fi
@@ -50,6 +51,7 @@ case_info() {
     p2b_aiq_fill)         echo "$SMART/tests/cases/p2b_aiq_fill|p2b_aiq_fill|plain" ;;
     p2b_cmp_forms)        echo "$SMART/tests/cases/p2b_cmp_forms|p2b_cmp_forms|plain" ;;
     p2b_dlb_pressure)     echo "$SMART/tests/cases/p2b_dlb_pressure|p2b_dlb_pressure|plain" ;;
+    p2b_expt_matrix)      echo "$SMART/tests/cases/p2b_expt_matrix|p2b_expt_matrix|plain" ;;
     hello_world)          echo "$SMART/tests/cases/hello_world|hello_world|hw" ;;
     ISA_IMAC)             echo "$SMART/tests/cases/ISA/ISA_IMAC|ct_imac_smoke|plain" ;;
     csr)                  echo "$SMART/tests/cases/csr|ct_csr_operate|plain" ;;

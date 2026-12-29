@@ -68,6 +68,8 @@ int main(int argc, char** argv, char** env) {
         // newer contextp-> versions.
 
         contextp->timeInc(1);  // 1 timeprecision period passes...
+        if ((contextp->time() & 0xFFF) == 0)
+            fprintf(stderr, "[probe] time=%lu\n", (unsigned long)contextp->time());
         // Historical note, before Verilator 4.200 a sc_time_stamp()
         // function was required instead of using timeInc.  Once timeInc()
         // is called (with non-zero), the Verilated libraries assume the

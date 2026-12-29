@@ -20,10 +20,12 @@ mkdir -p "$LOGDIR"
 DEFAULT_BUILDS=(default p2parallel p2switch p2bparallel p2bswitch)
 DEFAULT_CASES=(hello_world ISA_IMAC csr MMU ISA_FP ISA_AMO ISA_BARRIER ISA_THEAD cache_op \
                p2a_branch_matrix p2a_branch_compress p2a_branch_linksplit p2a_biq_fill \
-               p2b_alu_matrix p2b_muldiv_storm p2b_aiq_fill p2b_cmp_forms p2b_dlb_pressure)
+               p2b_alu_matrix p2b_muldiv_storm p2b_aiq_fill p2b_cmp_forms p2b_dlb_pressure \
+               p2b_expt_matrix)
 DEFAULT_TRACE_CASES=(hello_world ISA_IMAC \
                      p2a_branch_matrix p2a_branch_compress p2a_branch_linksplit p2a_biq_fill \
-                     p2b_alu_matrix p2b_muldiv_storm p2b_aiq_fill p2b_cmp_forms p2b_dlb_pressure)
+                     p2b_alu_matrix p2b_muldiv_storm p2b_aiq_fill p2b_cmp_forms p2b_dlb_pressure \
+                     p2b_expt_matrix)
 
 if [ -n "${SIGNOFF_BUILDS:-}" ]; then read -r -a matrix_builds <<< "$SIGNOFF_BUILDS"; else matrix_builds=("${DEFAULT_BUILDS[@]}"); fi
 if [ -n "${SIGNOFF_CASES:-}" ]; then read -r -a matrix_cases <<< "$SIGNOFF_CASES"; else matrix_cases=("${DEFAULT_CASES[@]}"); fi

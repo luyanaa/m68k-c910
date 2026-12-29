@@ -257,3 +257,25 @@ ct_idu_id_decd.v:1131-1138 / ct_idu_rf_pipe0_decd.v:73-115。
 或移除误导字段；P2X 归并到 P2BX（待 2a 编辑解冻）；detector 架构不变更（裁决确认）。
 **残余风险记录**：trace parity 是 workload 依赖证据非形式连通性证明；
 driver_audit 仅覆盖 continuous assign。
+
+## 14. 第四轮修订（2026-12-30，oracle blocking 修复固化）
+
+1. **detector 端口扩展**：`p0det`/`p1det` 增加 `input dst_vld`（rf_dp 实例化接
+   `rf_pipeX_data[AIQx_DST_VLD]`，生成器模板已更新）。src1_imm 掩蔽语义修订为：
+   `src1_live = dst_vld && (原 consumer-live 条件)`——dst_vld=0 时 ALU 结果无架构
+   写/转发（`ct_iu_alu.v:1034,327-328`），src1 值恒死。完备性论证（无反例）见
+   `INTEGRATION3-B2-NOTES.md` §7。
+2. **HINT 形态处置表**（穷举域全覆盖，非豁免而是按语义分类）：
+   - `c.add x0,rs2`/`c.addi x0`：dst_vld=0 → 掩蔽（修复目标形态）。
+   - `c.li x0`/`c.lui x0`/`c.slli x0` 等：hardware dst_vld=1 → 比对，mapper 匹配。
+   - `c.mv x0,rs2`：MISC_MV 消费者规则掩蔽。
+   - `c.addiw x0`：保留非法（expt 流程），A2 分歧类。
+3. **证明对齐**：穷举/mutation harness 的掩蔽判定改用 hardware-accurate ID-level
+   vld 模型（`core/tb/p2b_hwvld.vh`，源 `ct_idu_id_decd.v` 行引用在案），
+   取代 canonical-adapter vld——消除 oracle 指出的证明-硬件掩蔽错位。
+   mutation 99/99（含 8 个新 HINT/repair 用例）。
+4. **expt 集成覆盖**：`p2b_expt_matrix` 用例（56 traps/iter × 1400 ALU ops）
+   提供 expt_vld=1 端到端证据；注册进 signoff 矩阵与 trace 比对（pending
+   signoff 完成后的 harness 应用）。既有 `exception` 用例在 default 上自身
+   FAIL（crt0 `mxstatus.mm` 环境性问题），不作为 signoff 参考——记录为
+   legacy 遗留项不阻塞本 pass。

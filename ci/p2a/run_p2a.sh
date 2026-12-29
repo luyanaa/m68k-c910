@@ -77,7 +77,7 @@ case_req_form_mask() {
     p2a_biq_fill)        echo 0x73f    ;; # 6 conds + c.j/c.beqz/c.bnez
     # Pass 2b ALU-pipe stress cases: form coverage masks are 0x0 placeholders
     # (frozen later).
-    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure)
+    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure|p2b_expt_matrix)
                          echo 0x0 ;;
     # Non-stress cases: no per-case form requirement. Coverage completeness is
     # a MATRIX property enforced by the aggregate gate (REQ_FORM_MASK across
@@ -92,7 +92,7 @@ case_req_path_mask() {
     p2a_biq_fill)        echo 0x6 ;; # queue-entry + replay (BIQ fill + storm)
     # Pass 2b ALU-pipe stress cases: coverage masks are 0x0 placeholders
     # (form/path masks are frozen later).
-    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure)
+    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure|p2b_expt_matrix)
                          echo 0x0 ;;
     *)            echo 0x0 ;;
   esac
@@ -122,7 +122,7 @@ REQ_P2B_PIPE1_FORM_MASK="${REQ_P2B_PIPE1_FORM_MASK:-0x0}"
 
 case_req_p2b_form_mask_p0() {
   case "$1" in
-    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure)
+    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure|p2b_expt_matrix)
       echo 0x0 ;;  # PLACEHOLDER (B2 bitmap freeze-in)
     *) echo 0x0 ;;
   esac
@@ -130,7 +130,7 @@ case_req_p2b_form_mask_p0() {
 
 case_req_p2b_form_mask_p1() {
   case "$1" in
-    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure)
+    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure|p2b_expt_matrix)
       echo 0x0 ;;  # PLACEHOLDER (B2 bitmap freeze-in)
     *) echo 0x0 ;;
   esac
@@ -141,7 +141,7 @@ P2B_REQ_PAIR_SITES="${P2B_REQ_PAIR_SITES:-}"   # placeholder; e.g. "issue entry"
 
 case_req_p2b_queues() {
   case "$1" in
-    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure)
+    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure|p2b_expt_matrix)
       echo "$P2B_REQ_PAIR_QUEUES" ;;
     *) echo "" ;;
   esac
@@ -187,6 +187,7 @@ case_info() {
     p2b_aiq_fill)        echo "$SMART/tests/cases/p2b_aiq_fill|p2b_aiq_fill|plain" ;;
     p2b_cmp_forms)       echo "$SMART/tests/cases/p2b_cmp_forms|p2b_cmp_forms|plain" ;;
     p2b_dlb_pressure)    echo "$SMART/tests/cases/p2b_dlb_pressure|p2b_dlb_pressure|plain" ;;
+    p2b_expt_matrix)     echo "$SMART/tests/cases/p2b_expt_matrix|p2b_expt_matrix|plain" ;;
     hello_world)         echo "$SMART/tests/cases/hello_world|hello_world|hw" ;;
     ISA_IMAC)            echo "$SMART/tests/cases/ISA/ISA_IMAC|ct_imac_smoke|plain" ;;
     csr)                 echo "$SMART/tests/cases/csr|ct_csr_operate|plain" ;;
