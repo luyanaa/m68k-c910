@@ -335,6 +335,45 @@
 `define UISA_P2X_IMM_LO                     25
 `define UISA_P2X_IMM_W                      32
 
+// ---- pipe0/pipe1 canonical superset payload view P2BX (Pass 2b) ----
+`define UISA_P2B_WIDTH               84
+`define UISA_P2B_OP_CLASS            4:0
+`define UISA_P2B_OP_CLASS_HI                     4
+`define UISA_P2B_OP_CLASS_LO                     0
+`define UISA_P2B_OP_CLASS_W                      5
+`define UISA_P2B_FUNCTION_ID         12:5
+`define UISA_P2B_FUNCTION_ID_HI                     12
+`define UISA_P2B_FUNCTION_ID_LO                     5
+`define UISA_P2B_FUNCTION_ID_W                      8
+`define UISA_P2B_EXT_FUNC            28:13
+`define UISA_P2B_EXT_FUNC_HI                     28
+`define UISA_P2B_EXT_FUNC_LO                     13
+`define UISA_P2B_EXT_FUNC_W                      16
+`define UISA_P2B_OPERAND_SIZE        32:29
+`define UISA_P2B_OPERAND_SIZE_HI                     32
+`define UISA_P2B_OPERAND_SIZE_LO                     29
+`define UISA_P2B_OPERAND_SIZE_W                      4
+`define UISA_P2B_RESULT_MODE         36:33
+`define UISA_P2B_RESULT_MODE_HI                     36
+`define UISA_P2B_RESULT_MODE_LO                     33
+`define UISA_P2B_RESULT_MODE_W                      4
+`define UISA_P2B_IMM                 68:37
+`define UISA_P2B_IMM_HI                     68
+`define UISA_P2B_IMM_LO                     37
+`define UISA_P2B_IMM_W                      32
+`define UISA_P2B_IMM_KIND            70:69
+`define UISA_P2B_IMM_KIND_HI                     70
+`define UISA_P2B_IMM_KIND_LO                     69
+`define UISA_P2B_IMM_KIND_W                      2
+`define UISA_P2B_PC_SRC              71:71
+`define UISA_P2B_PC_SRC_HI                     71
+`define UISA_P2B_PC_SRC_LO                     71
+`define UISA_P2B_PC_SRC_W                      1
+`define UISA_P2B_ATTRIBUTES          83:72
+`define UISA_P2B_ATTRIBUTES_HI                     83
+`define UISA_P2B_ATTRIBUTES_LO                     72
+`define UISA_P2B_ATTRIBUTES_W                      12
+
 // ---- macro_t layout ----
 `define UISA_MACRO_WIDTH               47
 `define UISA_MACRO_PC_OFF            14:0

@@ -253,6 +253,29 @@ PIPE2_EXEC_FIELDS = [
     ("imm",         32),
 ]
 
+# ---------------------------------------------------------------------------
+# Pass 2b: pipe0/pipe1 (AIQ0/AIQ1) shared canonical superset payload view
+# P2BX (core/rtl/INTEGRATION3-CONTRACT.md §2, frozen 2026-12-29).
+# Per-consumer pruned superset projection of logical_uop_t — a field-name
+# projection, not a second encoding. 84 bits total.
+# Discriminators frozen in contract §2:
+#   AUIPC        <=> pc_src=1 & fn=ADD & imm[11:0]==0
+#   pseudo-AUIPC <=> pc_src=1 & fn=ADD & imm in {2,4}
+#   c.mv=MOV vs add=ADD; c.li=LI vs add=ADD; fmv.* = FP + operand_size;
+#   vset*/vmv = VECTOR fn 0xE0-0xE4.
+# ---------------------------------------------------------------------------
+PIPE2B_EXEC_FIELDS = [
+    ("op_class",     OP_CLASS_W),
+    ("function_id",  FUNCTION_ID_W),
+    ("ext_func",     16),
+    ("operand_size", 4),
+    ("result_mode",  4),
+    ("imm",          32),
+    ("imm_kind",     2),
+    ("pc_src",       1),
+    ("attributes",   12),
+]
+
 def layout(fields):
     off, out = 0, {}
     for name, w in fields:
@@ -262,6 +285,7 @@ def layout(fields):
 
 LUOP_LAYOUT, LUOP_WIDTH = layout(LUOP_FIELDS)
 PIPE2_EXEC_LAYOUT, PIPE2_EXEC_WIDTH = layout(PIPE2_EXEC_FIELDS)
+PIPE2B_EXEC_LAYOUT, PIPE2B_EXEC_WIDTH = layout(PIPE2B_EXEC_FIELDS)
 MACRO_LAYOUT, MACRO_WIDTH = layout(MACRO_FIELDS)
 
 if __name__ == "__main__":

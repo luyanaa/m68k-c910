@@ -216,3 +216,28 @@ rf_dp 中 pipe0/pipe1 各：mapper 实例 + mux + detector 实例 + RF staging
 sibling 寄存器；is_aiq0/aiq1(+entry) 载荷传输；is_dp dispatch 投影与 create
 mux sibling；ct_idu_top 投影切片连线。全部 `ifdef UISA_P2B` 门控、生成器
 锚点插入、DO-NOT-EDIT 标记。
+
+
+## 12. 第三轮修订（2026-12-29，B2 实现证据固化）
+
+1. **consumer-live 掩蔽表精化**（§4 的实施细化，证据 `INTEGRATION3-B2-NOTES.md` §2/§4）：
+   - `eu_sel/func/sel`：每 cmp_en 周期全宽比对（含 expt 覆盖）。
+   - `mult_func`：仅 legacy_eu_sel==MULT。
+   - `imm[5:0]`：仅 EXT/EXTU（sel==SHIFTER_EXT 0x200，全 6 bit）与 ADDSL（[1:0]）。
+   - `src1_imm`：(a) SPECIAL AUIPC/pseudo 路径即使 src1_vld 也比对；或
+     (b) !src1_vld 且 ALU 消费者实际使用 src1_data（adder/logic/LUI/CLI/
+     移位/ROTR/EXT/TST 按形宽 [63:0]/[19:0]/[5:0]/[4:0]/[11:0]）。
+     明确掩蔽：MISC_MV、unary 字节/位操作、FMV、CP0/CSR（用 src0）、
+     SPECIAL NOP/TRAP/VSET、post-expt 覆盖输出。
+   - expt_vld=1 时 mapper 保持 imm/src1_imm 逐位不变（独立验证）；
+     detector 的 src1_imm 掩蔽仅因强制输出路径不消费。
+2. **form_cov 位图**（detector 内部寄存器，LSB-first）：精确掩码
+   p0=`0x03fe_ffff`、p1=`0x02c1_7fff`（保留位/跨 pipe 位恒 0）；
+   mutation 套件验证 exact-match。harness 可选读取（B3 门预留）。
+3. **accepted-divergence 表 A1-A7** 冻结于 `INTEGRATION3-B2-NOTES.md` §4
+   （malformed pseudo-AUIPC、canonical-ILLEGAL vs legacy-defined 行、
+   16-bit 别名过匹配、32-bit 非 V 合法性约束、死 src1_imm 形态、
+   vsetivli→SPECIAL/NOP 一致默认、跨 pipe type_viol/安全零策略）——
+   与 2a §4.2a 同法理的 2b 版本。
+4. B1/B2/B3 接缝确认：detector src1_vld/expt_vld/legacy/uop/final 总线
+   接线符合 §11（rf_dp 实例化抽验通过）。
