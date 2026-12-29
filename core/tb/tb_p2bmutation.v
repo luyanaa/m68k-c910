@@ -52,19 +52,19 @@ module tb_p2bmutation;
     .pipe1_decd_sel(l1_sl), .pipe1_decd_src1_imm(l1_si));
 
   // p0 detector input regs
-  reg p0_src1v_r, p0_expt_r;
+  reg p0_src1v_r, p0_dstv_r, p0_expt_r;
   reg [3:0] p0_leu, p0_ueu, p0_feu; reg [4:0] p0_lfn, p0_ufn, p0_ffn;
   reg [5:0] p0_lim, p0_uim, p0_fim; reg [20:0] p0_lsl, p0_usl, p0_fsl;
   reg [63:0] p0_lsi, p0_usi, p0_fsi; reg p0_tv;
   // p1 detector input regs
-  reg p1_src1v_r;
+  reg p1_src1v_r, p1_dstv_r;
   reg [1:0] p1_leu, p1_ueu, p1_feu; reg [4:0] p1_lfn, p1_ufn, p1_ffn;
   reg [5:0] p1_lim, p1_uim, p1_fim; reg [7:0] p1_lmf, p1_umf, p1_fmf;
   reg [20:0] p1_lsl, p1_usl, p1_fsl; reg [63:0] p1_lsi, p1_usi, p1_fsi; reg p1_tv;
 
   wire [31:0] p0_ecnt, p0_ccnt, p1_ecnt, p1_ccnt;
   ct_idu_uop_p0det u_det0(.clk(clk), .cpurst_b(cpurst_b), .flush(flush),
-    .issue_vld(issue_vld_p0), .src1_vld(p0_src1v_r), .expt_vld(p0_expt_r),
+    .issue_vld(issue_vld_p0), .src1_vld(p0_src1v_r), .dst_vld(p0_dstv_r), .expt_vld(p0_expt_r),
     .legacy_eu_sel(p0_leu), .legacy_func(p0_lfn), .legacy_imm(p0_lim),
     .legacy_sel(p0_lsl), .legacy_src1_imm(p0_lsi),
     .uop_eu_sel(p0_ueu), .uop_func(p0_ufn), .uop_imm(p0_uim), .uop_sel(p0_usl),
@@ -73,7 +73,7 @@ module tb_p2bmutation;
     .final_sel(p0_fsl), .final_src1_imm(p0_fsi), .type_viol(p0_tv),
     .error_count(p0_ecnt), .compare_count(p0_ccnt));
   ct_idu_uop_p1det u_det1(.clk(clk), .cpurst_b(cpurst_b), .flush(flush),
-    .issue_vld(issue_vld_p1), .src1_vld(p1_src1v_r),
+    .issue_vld(issue_vld_p1), .src1_vld(p1_src1v_r), .dst_vld(p1_dstv_r),
     .legacy_eu_sel(p1_leu), .legacy_func(p1_lfn), .legacy_imm(p1_lim),
     .legacy_mult_func(p1_lmf), .legacy_sel(p1_lsl), .legacy_src1_imm(p1_lsi),
     .uop_eu_sel(p1_ueu), .uop_func(p1_ufn), .uop_imm(p1_uim),
@@ -84,14 +84,16 @@ module tb_p2bmutation;
 
   always #5 clk = ~clk;
   initial begin
-    p0_src1v_r=0; p0_expt_r=0; p0_leu=0; p0_lfn=0; p0_lim=0; p0_lsl=0; p0_lsi=0; p0_tv=0;
+    p0_src1v_r=0; p0_dstv_r=0; p0_expt_r=0; p0_leu=0; p0_lfn=0; p0_lim=0; p0_lsl=0; p0_lsi=0; p0_tv=0;
     p0_ueu=0; p0_ufn=0; p0_uim=0; p0_usl=0; p0_usi=0; p0_feu=0; p0_ffn=0; p0_fim=0; p0_fsl=0; p0_fsi=0;
-    p1_src1v_r=0; p1_leu=0; p1_lfn=0; p1_lim=0; p1_lmf=0; p1_lsl=0; p1_lsi=0; p1_tv=0;
+    p1_src1v_r=0; p1_dstv_r=0; p1_leu=0; p1_lfn=0; p1_lim=0; p1_lmf=0; p1_lsl=0; p1_lsi=0; p1_tv=0;
     p1_ueu=0; p1_ufn=0; p1_uim=0; p1_umf=0; p1_usl=0; p1_usi=0; p1_feu=0; p1_ffn=0; p1_fim=0; p1_fmf=0; p1_fsl=0; p1_fsi=0;
   end
 
   integer n_total, n_pass, n_fail, n_live, n_dead;
   integer n_err_base, n_err_live, n_err_dead;
+
+`include "p2b_hwvld.vh"
 
   // field ids:
   //  1 uop_eu  2 uop_func  3 uop_imm  4 uop_sel  5 uop_src1  6 uop_mult
@@ -125,14 +127,14 @@ module tb_p2bmutation;
       expt_p0 = expt_i; p2_xor = xor_i; issue_vld_p0 = 1'b0; issue_vld_p1 = 1'b0; flush = 1'b0;
       #1;
       if (pipe_i == 1'b0) begin
-        p0_src1v_r = src1v_auto; p0_expt_r = expt_i;
+        p0_src1v_r = hw_src1_vld(op_i, len_i); p0_dstv_r = hw_dst_vld(op_i, len_i); p0_expt_r = expt_i;
         p0_leu = l0_eu; p0_lfn = l0_fn; p0_lim = l0_im; p0_lsl = l0_sl; p0_lsi = l0_si;
         p0_ueu = p0m_eu; p0_ufn = p0m_fn; p0_uim = p0m_im; p0_usl = p0m_sl; p0_usi = p0m_si;
         if (sw_i) begin p0_feu = p0m_eu; p0_ffn = p0m_fn; p0_fim = p0m_im; p0_fsl = p0m_sl; p0_fsi = p0m_si; end
         else      begin p0_feu = l0_eu; p0_ffn = l0_fn; p0_fim = l0_im; p0_fsl = l0_sl; p0_fsi = l0_si; end
         p0_tv = p0m_tv;
       end else begin
-        p1_src1v_r = src1v_auto;
+        p1_src1v_r = hw_src1_vld(op_i, len_i); p1_dstv_r = hw_dst_vld(op_i, len_i);
         p1_leu = l1_eu; p1_lfn = l1_fn; p1_lim = l1_im; p1_lmf = l1_mf; p1_lsl = l1_sl; p1_lsi = l1_si;
         p1_ueu = p1m_eu; p1_ufn = p1m_fn; p1_uim = p1m_im; p1_umf = p1m_mf; p1_usl = p1m_sl; p1_usi = p1m_si;
         if (sw_i) begin p1_feu = p1m_eu; p1_ffn = p1m_fn; p1_fim = p1m_im; p1_fmf = p1m_mf; p1_fsl = p1m_sl; p1_fsi = p1m_si; end
@@ -361,6 +363,22 @@ module tb_p2bmutation;
     do_case((7'b1111000<<25)|(5'd2<<15)|(5'd5<<7)|7'h53, 1, 0, 3, 0, 0, 1, 0, 1, 0, 84'h0, 0, 0, 0, 0, 0, "cov_p1_fmv", 0, 0);
     do_case((7'b0101111<<25)|(5'd1<<15)|(3'b100<<12)|(5'd1<<7)|7'h57, 1, 0, 3, 0, 0, 1, 0, 1, 0, 84'h0, 0, 0, 0, 0, 0, "cov_p1_vmv", 0, 0);
     do_case(32'h1000100b, 1, 0, 3, 0, 0, 1, 0, 1, 0, 84'h0, 0, 0, 0, 0, 0, "cov_p1_rotr", 0, 0);
+
+    // ---------------- HINT dst_vld=0 dead-mask repair cases ---------------
+    // c.add x0, rs2(=1): ID routes ALU with src0_vld=0, src1_vld=0, dst_vld=0
+    // (ct_idu_id_decd.v:1131-1138); legacy src1_imm = sext(cimm6) nonzero,
+    // mapper canonical src1_imm = 0 -> MUST be masked by !dst_vld.
+    do_case(32'h00009006, 0, 0, 3, 0, 0, 1, 0, 0, 0, 84'h0, 0, 0, 0, 0, 0, "hint_cadd_x0_base_p0", 0, 0);
+    do_case(32'h00009006, 0, 0, 3, 0, 0, 1, 0, 0, 0, 84'h0, 5, 0, 0, 0, 0, "hint_cadd_x0_src1_p0", 1, 2);
+    do_case(32'h00009006, 0, 0, 3, 0, 0, 1, 0, 0, 0, (84'h1 << (`UISA_P2B_IMM_LO+0)),
+            0, 0, 0, 0, 0, "hint_cadd_x0_payimm_p0", 0, 0);
+    do_case(32'h00009006, 0, 0, 3, 0, 0, 1, 0, 1, 0, 84'h0, 5, 0, 0, 0, 0, "hint_cadd_x0_src1_p1", 1, 3);
+    // c.add rd!=0,rs2!=0: hardware src1_vld=1 -> masked; baseline matches
+    do_case(32'h00009286, 0, 0, 3, 0, 0, 1, 0, 0, 0, 84'h0, 0, 0, 0, 0, 0, "hint_cadd_rd_base_p0", 0, 0);
+    // immediate HINTs have dst_vld=1, src1_vld=0 and are MATCHED (compared)
+    do_case(32'h00001001, 0, 0, 3, 0, 0, 1, 0, 0, 0, 84'h0, 0, 0, 0, 0, 0, "hint_caddi_x0_base_p0", 0, 0);
+    do_case(32'h00005001, 0, 0, 3, 0, 0, 1, 0, 0, 0, 84'h0, 0, 0, 0, 0, 0, "hint_cli_x0_base_p0", 0, 0);
+    do_case(32'h0000000e, 0, 0, 3, 0, 0, 1, 0, 0, 0, 84'h0, 0, 0, 0, 0, 0, "hint_cslli_x0_base_p0", 0, 0);
 
     $display("MUTATION FORMC0 form_cov=%h form_cov_expected=03feffff", u_det0.form_cov);
     $display("MUTATION FORMC1 form_cov=%h form_cov_expected=02c17fff", u_det1.form_cov);

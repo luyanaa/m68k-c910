@@ -127,9 +127,9 @@ module tb_p2b_src1_sel1;
       op = {imm12, low20};
       #1;
       check_p0(1'b0, p2, p0_eu, p0_fn, p0_im, p0_sl, p0_si, p0_tv,
-               l0_eu, l0_fn, l0_im, l0_sl, l0_si, src1v, op);
+               l0_eu, l0_fn, l0_im, l0_sl, l0_si, op);
       check_p1(p2, p1_eu, p1_fn, p1_im, p1_mf, p1_sl, p1_si, p1_tv,
-               l1_eu, l1_fn, l1_im, l1_mf, l1_sl, l1_si, src1v, op);
+               l1_eu, l1_fn, l1_im, l1_mf, l1_sl, l1_si, op);
     end
     $display("P2B_SRC1_SEL1 SUMMARY start=%0d count=%0d acc_div0=%0d p0_chk=%0d p0_cmp=%0d p0_live_imm=%0d p0_live_src=%0d p0_err_ctrl=%0d p0_err_imm=%0d p0_err_src=%0d p0_err_any=%0d p0_tv_mis=%0d p0_safe=%0d p0_x_map=%0d p0_x_leg=%0d | p1_chk=%0d p1_cmp=%0d p1_live_imm=%0d p1_live_src=%0d p1_live_mult=%0d p1_err_ctrl=%0d p1_err_imm=%0d p1_err_src=%0d p1_err_mult=%0d p1_err_any=%0d p1_tv_mis=%0d p1_safe=%0d p1_x_map=%0d p1_x_leg=%0d",
       start, count, n_acc_div0, n_chk0, n_cmp0, n_live_imm0, n_live_src0, n_err_ctrl0, n_err_imm0, n_err_src0, n_err_any0, n_tv_mis0, n_safe0, n_x_map0, n_x_leg0,

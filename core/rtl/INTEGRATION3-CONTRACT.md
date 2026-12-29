@@ -1,6 +1,6 @@
 # INTEGRATION3 契约：Pass 2b pipe0/pipe1（AIQ0/AIQ1）控制面 cutover
 
-状态：**草案 v0.1（未冻结）** —— 冻结前置条件见 §9。
+状态：**已冻结 v1.0（2026-12-29）+ 第三轮修订（§12）**。
 本契约是 Pass 2b 的唯一接口事实源。Pass 2a（pipe2/BJU）已 signoff
 （tag `pass2a-phase1-signoff`），其契约修订与 oracle 先例全部适用于本 pass，
 不重复抄写，只引用 `INTEGRATION2-CONTRACT.md` §7。
@@ -241,3 +241,19 @@ mux sibling；ct_idu_top 投影切片连线。全部 `ifdef UISA_P2B` 门控、�
    与 2a §4.2a 同法理的 2b 版本。
 4. B1/B2/B3 接缝确认：detector src1_vld/expt_vld/legacy/uop/final 总线
    接线符合 §11（rf_dp 实例化抽验通过）。
+
+## 13. oracle 实施评审裁决记录（2026-12-30，signoff 前）
+
+评审结论：整体 APPROVE，无重设计需求；两项 blocking、若干 post-signoff 项。
+
+**Blocking-1（修复中）**：HINT 压缩形态（`c.add x0, rs2≠x0` 等）触发 detector
+src1_imm 假阳性——hardware src1_vld=0 解锁比对，但 canonical 载荷无寄存器号字段，
+mapper 结构上无法复现 legacy 的 sext(rs2-field) 值。裁决修复：detector 掩蔽扩展
+`dst_vld`（dst_vld=0 时 ALU 结果无架构写，src1 值恒死）。证据：
+ct_idu_id_decd.v:1131-1138 / ct_idu_rf_pipe0_decd.v:73-115。
+**Blocking-2（修复中）**：expt_vld=1 集成路径无真实 workload 覆盖（p2b 全部用例
+设计性无异常）——增加 exception 类用例进 signoff 矩阵+trace。
+**Post-signoff 项**：driver_audit 扩展 procedural/port 驱动审计；form_cov 分层读取
+或移除误导字段；P2X 归并到 P2BX（待 2a 编辑解冻）；detector 架构不变更（裁决确认）。
+**残余风险记录**：trace parity 是 workload 依赖证据非形式连通性证明；
+driver_audit 仅覆盖 continuous assign。

@@ -2375,6 +2375,7 @@ def _rf_dp_aiq_sites(sp: QueueSpec, markers: bool) -> list[Site]:
         f"  .flush          (uisa_p2b_{p}_flush                   ),",
         f"  .issue_vld      (ctrl_rf_pipe{idx}_inst_vld           ),",
         f"  .src1_vld       (rf_pipe{idx}_data[AIQ{idx}_SRC1_VLD]          ),",
+        f"  .dst_vld        (rf_pipe{idx}_data[AIQ{idx}_DST_VLD]           ),",
     ]
     if idx == 0:
         body.append("  .expt_vld       (pipe0_decd_expt_vld                  ),")

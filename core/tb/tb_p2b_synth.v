@@ -105,11 +105,11 @@ module tb_p2b_synth;
                    op, p0_eu1, p0_fn1, p0_sl1);
       end
       check_p0(1'b0, p2, p0_eu0, p0_fn0, p0_im0, p0_sl0, p0_si0, p0_tv0,
-               l0_eu0, l0_fn0, l0_im0, l0_sl0, l0_si0, src1v, op);
+               l0_eu0, l0_fn0, l0_im0, l0_sl0, l0_si0, op);
       check_p0(1'b1, p2, p0_eu1, p0_fn1, p0_im1, p0_sl1, p0_si1, p0_tv1,
-               l0_eu1, l0_fn1, l0_im1, l0_sl1, l0_si1, src1v, op);
+               l0_eu1, l0_fn1, l0_im1, l0_sl1, l0_si1, op);
       check_p1(p2, p1_eu, p1_fn, p1_im, p1_mf, p1_sl, p1_si, p1_tv,
-               l1_eu, l1_fn, l1_im, l1_mf, l1_sl, l1_si, src1v, op);
+               l1_eu, l1_fn, l1_im, l1_mf, l1_sl, l1_si, op);
     end
   endtask
 

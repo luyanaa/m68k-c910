@@ -2,6 +2,9 @@
 // Ports frozen in core/rtl/INTEGRATION3-CONTRACT.md §11.
 // Same consumer-live semantics as p0det (INTEGRATION3-CONTRACT.md §4), with:
 //   * eu_sel[1:0] (ALU/MULT), no expt_vld input, and mult_func[7:0];
+//   * src1_imm is additionally gated by dst_vld=1 (dead/HINT forms such as
+//     compressed c.add x0,rs2 arrive with dst_vld=0, see p0det header and
+//     ct_idu_id_decd.v:1131-1138);
 //   * mult_func live only when eu_sel==MULT (2'b10), full 8 bits; masked
 //     otherwise (ungated raw logic is dead for non-MULT forms).
 //   * form coverage bitmap identical allocation to p0det; bit [16] MULT,
@@ -18,6 +21,7 @@ module ct_idu_uop_p1det(
   flush,
   issue_vld,
   src1_vld,
+  dst_vld,
   legacy_eu_sel,
   legacy_func,
   legacy_imm,
@@ -46,6 +50,7 @@ input         cpurst_b;
 input         flush;
 input         issue_vld;
 input         src1_vld;
+input         dst_vld;
 input  [1:0]  legacy_eu_sel;
 input  [4:0]  legacy_func;
 input  [5:0]  legacy_imm;
@@ -117,7 +122,7 @@ wire is_tst   = (legacy_sel == SEL_TST);
 wire alu_src1_live = (legacy_eu_sel == EU_ALU) &&
                      (is_addr_like || is_lui || is_cli || is_sh64 ||
                       is_sh32 || is_ext || is_tst);
-wire src1_live = !src1_vld && alu_src1_live;
+wire src1_live = dst_vld && !src1_vld && alu_src1_live;
 
 wire [63:0] src1_mask = is_lui                      ? 64'h0000_0000_000F_FFFF :
                         is_cli || is_sh64 || is_tst ? 64'h0000_0000_0000_003F :

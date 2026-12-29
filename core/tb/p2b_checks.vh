@@ -114,6 +114,9 @@ function exp_tv_p1;
   end
 endfunction
 
+
+`include "p2b_hwvld.vh"
+
 // ---- reference live-mask helpers ----
 function is_adder_sel;
   input [20:0] s;
@@ -138,8 +141,8 @@ task check_p0;
   input [5:0]  leg_imm;
   input [20:0] leg_sel;
   input [63:0] leg_src1;
-  input        src1_vld_i;
   input [31:0] raw_op;
+  reg          hw_s1v, hw_dv;
   reg          exp_tv;
   reg          cmp_ctrl;
   reg          is_addr, is_lui, is_cli, is_sh64, is_sh32, is_ext, is_tst;
@@ -150,6 +153,8 @@ task check_p0;
   reg          err;
   begin
     n_chk0 = n_chk0 + 1;
+    hw_s1v = hw_src1_vld(raw_op, slot_len);
+    hw_dv  = hw_dst_vld(raw_op, slot_len);
     if (^{map_eu, map_func, map_imm, map_sel, map_src1} === 1'bx) begin
       n_x_map0 = n_x_map0 + 1;
       if (n_x_map0 <= 8)
@@ -208,7 +213,7 @@ task check_p0;
       is_spec_imm = (leg_eu == 4'b0100) && ((leg_func == 5'b00100) || (leg_func == 5'b00101));
       alu_src1_live = (leg_eu == 4'b0001) &&
                       (is_addr || is_lui || is_cli || is_sh64 || is_sh32 || is_ext || is_tst);
-      src1_live = is_spec_imm || (!src1_vld_i && alu_src1_live);
+      src1_live = hw_dv && (is_spec_imm || (!hw_s1v && alu_src1_live));
       src1_mask = (is_lui || is_spec_imm)       ? 64'h0000_0000_000F_FFFF :
                   (is_cli || is_sh64 || is_tst) ? 64'h0000_0000_0000_003F :
                   is_sh32                       ? 64'h0000_0000_0000_001F :
@@ -235,8 +240,8 @@ task check_p0;
         if ((map_src1 & src1_mask) !== (leg_src1 & src1_mask)) begin
           n_err_src0 = n_err_src0 + 1; err = 1'b1;
           if (n_err_src0 <= 24)
-            $display("P2B MISMATCH pipe=0 kind=src1 expt=%b p2=%h mask=%h map=%h leg=%h src1v=%b",
-                     expt, p2, src1_mask, map_src1, leg_src1, src1_vld_i);
+            $display("P2B MISMATCH pipe=0 kind=src1 expt=%b p2=%h mask=%h map=%h leg=%h src1v=%b dstv=%b",
+                     expt, p2, src1_mask, map_src1, leg_src1, hw_s1v, hw_dv);
         end
       end
       if (err) n_err_any0 = n_err_any0 + 1;
@@ -259,8 +264,8 @@ task check_p1;
   input [7:0]  leg_mult;
   input [20:0] leg_sel;
   input [63:0] leg_src1;
-  input        src1_vld_i;
   input [31:0] raw_op;
+  reg          hw_s1v, hw_dv;
   reg          exp_tv;
   reg          is_addr, is_lui, is_cli, is_sh64, is_sh32, is_ext, is_tst;
   reg          alu_src1_live, src1_live, mult_live;
@@ -271,6 +276,8 @@ task check_p1;
   reg          err;
   begin
     n_chk1 = n_chk1 + 1;
+    hw_s1v = hw_src1_vld(raw_op, slot_len);
+    hw_dv  = hw_dst_vld(raw_op, slot_len);
     if (^{map_eu, map_func, map_imm, map_mult, map_sel, map_src1} === 1'bx) begin
       n_x_map1 = n_x_map1 + 1;
       if (n_x_map1 <= 8)
@@ -318,7 +325,7 @@ task check_p1;
       is_tst  = (leg_sel == 21'h020000);
       alu_src1_live = (leg_eu == 2'b01) &&
                       (is_addr || is_lui || is_cli || is_sh64 || is_sh32 || is_ext || is_tst);
-      src1_live = !src1_vld_i && alu_src1_live;
+      src1_live = hw_dv && !hw_s1v && alu_src1_live;
       src1_mask = is_lui                        ? 64'h0000_0000_000F_FFFF :
                   (is_cli || is_sh64 || is_tst) ? 64'h0000_0000_0000_003F :
                   is_sh32                       ? 64'h0000_0000_0000_001F :
@@ -345,8 +352,8 @@ task check_p1;
         if ((map_src1 & src1_mask) !== (leg_src1 & src1_mask)) begin
           n_err_src1 = n_err_src1 + 1; err = 1'b1;
           if (n_err_src1 <= 24)
-            $display("P2B MISMATCH pipe=1 kind=src1 p2=%h mask=%h map=%h leg=%h src1v=%b",
-                     p2, src1_mask, map_src1, leg_src1, src1_vld_i);
+            $display("P2B MISMATCH pipe=1 kind=src1 p2=%h mask=%h map=%h leg=%h src1v=%b dstv=%b",
+                     p2, src1_mask, map_src1, leg_src1, hw_s1v, hw_dv);
         end
       end
       if (mult_live) begin

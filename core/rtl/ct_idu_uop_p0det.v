@@ -10,7 +10,10 @@
 //     zero elsewhere (masked count reported).
 //   * src1_imm: live only when consumed as an ALU immediate/source operand
 //     with src1_vld=0, or on the pipe0 SPECIAL AUIPC/pseudo-AUIPC
-//     special_imm[19:0] path (which reads src1_imm unconditionally).
+//     special_imm[19:0] path (which reads src1_imm unconditionally), AND
+//     dst_vld=1 (architecturally relevant result).  dst_vld=0 masks src1_imm
+//     for dead/HINT forms such as compressed c.add x0,rs2 (ID routes to ALU
+//     with src0_vld=0, src1_vld=0, dst_vld=0, ct_idu_id_decd.v:1131-1138).
 //     Live widths: LUI/AUIPC/pseudo-AUIPC [19:0]; CLI/shift-imm [5:0],
 //     word-shift [4:0]; TST [5:0]; EXT/EXTU [11:0]; adder/logic full 64.
 //     MISC_MV (c.mv/mveqz/mvnez/vmv), unary byte/bit ops, FMV, CP0/CSR and
@@ -41,6 +44,7 @@ module ct_idu_uop_p0det(
   flush,
   issue_vld,
   src1_vld,
+  dst_vld,
   expt_vld,
   legacy_eu_sel,
   legacy_func,
@@ -67,6 +71,7 @@ input         cpurst_b;
 input         flush;
 input         issue_vld;
 input         src1_vld;
+input         dst_vld;
 input         expt_vld;
 input  [3:0]  legacy_eu_sel;
 input  [4:0]  legacy_func;
@@ -139,7 +144,7 @@ wire is_spec_imm = (legacy_eu_sel == EU_SPECIAL) &&
 wire alu_src1_live = (legacy_eu_sel == EU_ALU) &&
                      (is_addr_like || is_lui || is_cli || is_sh64 ||
                       is_sh32 || is_ext || is_tst);
-wire src1_live = is_spec_imm || (!src1_vld && alu_src1_live);
+wire src1_live = dst_vld && (is_spec_imm || (!src1_vld && alu_src1_live));
 
 wire [63:0] src1_mask = is_lui || is_spec_imm        ? 64'h0000_0000_000F_FFFF :
                         is_cli || is_sh64 || is_tst  ? 64'h0000_0000_0000_003F :
