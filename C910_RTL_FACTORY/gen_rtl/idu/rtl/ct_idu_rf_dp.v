@@ -2372,6 +2372,8 @@ ct_idu_uop_p0det  x_ct_idu_uop_p0det (
 
 wire _uisa_p2b_rf_aiq0_unused_ok = &{1'b0, uisa_p2b_aiq0_det_error_count,
                                   uisa_p2b_aiq0_det_compare_count};
+
+assign dp_ctrl_rf_pipe0_eu_sel[3:0] = uisa_p2b_aiq0_final_eu_sel[3:0];
 // END-DO-NOT-EDIT site=rf_dp.aiq0.boundary
 `else
 assign dp_ctrl_rf_pipe0_eu_sel[3:0] = pipe0_decd_eu_sel[3:0];
@@ -2792,6 +2794,8 @@ ct_idu_uop_p1det  x_ct_idu_uop_p1det (
 
 wire _uisa_p2b_rf_aiq1_unused_ok = &{1'b0, uisa_p2b_aiq1_det_error_count,
                                   uisa_p2b_aiq1_det_compare_count};
+
+assign dp_ctrl_rf_pipe1_eu_sel[1:0] = uisa_p2b_aiq1_final_eu_sel[1:0];
 // END-DO-NOT-EDIT site=rf_dp.aiq1.boundary
 `else
 assign dp_ctrl_rf_pipe1_eu_sel[1:0] = pipe1_decd_eu_sel[1:0];

@@ -65,7 +65,12 @@ build_one() {
   local simlog="$LOGDIR/tracecmp_build_${name}.log"
   cd "$WORK"
   local stamp="$objdir/.uisa_defines_stamp"
-  local want_stamp="$*"
+  # Stamp must capture source state, not just defines: regenerated vendor
+  # surgery or mapper edits must invalidate the cached binary, otherwise a
+  # stale pre-repair Vtop is silently reused (lesson: 2026-12-30 eu_sel bug).
+  local srchash
+  srchash=$( { cat "$ROOT"/C910_RTL_FACTORY/gen_rtl/idu/rtl/ct_idu_*.v                  "$ROOT"/core/rtl/ct_idu_uop_*.v "$ROOT"/core/generated/uisa_defs.v 2>/dev/null;                echo "$*"; } | sha256sum | cut -d' ' -f1 )
+  local want_stamp="$srchash"
   if [ -x "$WORK/$objdir/Vtop" ] && [ "$REBUILD_TRACE" != 1 ] && \
      [ -f "$stamp" ] && [ "$(cat "$stamp" 2>/dev/null)" = "$want_stamp" ]; then
     echo "[tracecmp] reusing $objdir/Vtop"; return 0
@@ -103,6 +108,11 @@ build_one() {
 
 build_one ref                        || exit 1
 build_one sw UISA_P2 UISA_P2_SWITCH UISA_P2B UISA_P2B_SWITCH || exit 1
+# par = parallel-mode build (payload logic active but muxes select legacy).
+# By construction its retire stream MUST be bit-identical to ref; any
+# divergence exposes a wiring gap the RF-boundary detectors structurally
+# cannot see (e.g. the 2026-12-30 undriven dp_ctrl_rf_pipeX_eu_sel bug).
+build_one par UISA_P2 UISA_P2B || exit 1
 
 printf '%-24s %-8s %-10s %s\n' CASE RESULT RETLINES NOTE
 overall=0
@@ -129,7 +139,7 @@ for c in "${cases[@]}"; do
   fi
 
   declare -a oks=()
-  for tag in ref sw; do
+  for tag in ref sw par; do
     rm -f "$dir/run_case.report" "$dir/trace_${tag}.log"
     ( cd "$dir" && timeout "$SIM_TIMEOUT" "$WORK/obj_dir_trace_${tag}/Vtop" \
         "+TRACE_FILE=trace_${tag}.log" "+verilator+seed+12345" ) \
@@ -144,14 +154,21 @@ for c in "${cases[@]}"; do
   done
 
   dlog="$LOGDIR/tracecmp_${c}_diff.log"
-  if python3 "$ROOT/ci/p2a/trace_diff.py" "$dir/trace_ref.log" "$dir/trace_sw.log" > "$dlog" 2>&1; then
-    retlines="$(grep -c '^RET' "$dir/trace_ref.log" || true)"
-    printf '%-24s %-8s %-10s %s\n' "$c" PASS "$retlines" "retire streams identical"
+  pdlog="$LOGDIR/tracecmp_${c}_pardiff.log"
+  swok=0; parok=0
+  python3 "$ROOT/ci/p2a/trace_diff.py" "$dir/trace_ref.log" "$dir/trace_sw.log" > "$dlog" 2>&1 && swok=1
+  python3 "$ROOT/ci/p2a/trace_diff.py" "$dir/trace_ref.log" "$dir/trace_par.log" > "$pdlog" 2>&1 && parok=1
+  retlines="$(grep -c '^RET' "$dir/trace_ref.log" || true)"
+  if [ "$swok" = 1 ] && [ "$parok" = 1 ]; then
+    printf '%-24s %-8s %-10s %s\n' "$c" PASS "$retlines" "switch+parallel retire streams identical"
     printf '%s|PASS|%s\n' "$c" "$retlines" > "$trf"
   else
-    printf '%-24s %-8s %-10s %s\n' "$c" DIVERGE - "see $dlog"
+    note="switch-diff=$dlog"
+    [ "$swok" = 1 ] || note="SWITCH-DIVERGE see $dlog"
+    [ "$parok" = 1 ] || note="${note}; PARALLEL-DIVERGE (wiring-gap class!) see $pdlog"
+    printf '%-24s %-8s %-10s %s\n' "$c" DIVERGE - "$note"
     overall=1
-    printf '%s|DIVERGE|see %s\n' "$c" "$dlog" > "$trf"
+    printf '%s|DIVERGE|%s\n' "$c" "$note" > "$trf"
   fi
 done
 

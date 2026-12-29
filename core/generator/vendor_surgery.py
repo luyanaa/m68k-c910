@@ -2413,6 +2413,8 @@ def _rf_dp_aiq_sites(sp: QueueSpec, markers: bool) -> list[Site]:
         "",
         f"wire _uisa_p2b_rf_{p}_unused_ok = &{{1'b0, uisa_p2b_{p}_det_error_count,",
         f"                                  uisa_p2b_{p}_det_compare_count}};",
+        "",
+        f"assign dp_ctrl_rf_pipe{idx}_eu_sel{eu_e} = uisa_p2b_{p}_final_eu_sel{eu_e};",
     ]
     sites.append(Site(
         name=f"rf_dp.{p}.boundary",

@@ -241,3 +241,125 @@ All scratch artifacts are under `/tmp/opencode/gentest/` and
    committed integration state so generator `--check` covers the whole top
    file; these are not new B1 edits (marked as legacy sites, no DO-NOT-EDIT
    markers because they are pre-existing committed code).
+
+## 5. Repair round (2026-12-30): pipe0/pipe1 `dp_ctrl_rf_pipe*_eu_sel` driver loss
+
+### Root cause
+
+`ct_idu_rf_dp.v` had `dp_ctrl_rf_pipe0_eu_sel[3:0]` / `dp_ctrl_rf_pipe1_eu_sel[1:0]`
+driven only in the `` `else `` (non-`UISA_P2B`) branch of the generated
+RF-boundary wrap.  In every `UISA_P2B` build the control-path `eu_sel` wire was
+therefore **undriven** (Verilator resolves undriven wires to 0 without `-Wall`
+diagnostics), corrupting execution-unit routing on every pipe0/pipe1
+instruction.  The output-cluster wraps (func/imm/rslt_sel/special_imm/cp0_func,
+pipe1 mult_func) were already present; only the `eu_sel` driver living in the
+RF-decoder region was missing from the generator's boundary site body.
+
+Generator fix: `_rf_dp_aiq_sites().boundary` now emits inside the `UISA_P2B`
+branch:
+```
+assign dp_ctrl_rf_pipe0_eu_sel[3:0] = uisa_p2b_aiq0_final_eu_sel[3:0];
+assign dp_ctrl_rf_pipe1_eu_sel[1:0] = uisa_p2b_aiq1_final_eu_sel[1:0];
+```
+while preserving the legacy assigns in the `else` branch, inside the existing
+DO-NOT-EDIT-marked block.  Regenerated `ct_idu_rf_dp.v` (only file changed),
+`vendor_surgery.py --check` exit 0.
+
+### Systematic driver audit (permanent artifact)
+
+`core/generator/driver_audit.py` preprocesses each of the 8 touched vendor
+files with `verilator -E` under:
+1. baseline (no defines)
+2. `UISA_SHADOW`
+3. `UISA_SHADOW UISA_P2 UISA_P2B` (p2bparallel)
+4. `UISA_SHADOW UISA_P2 UISA_P2B UISA_P2_SWITCH UISA_P2B_SWITCH` (p2bswitch)
+
+and extracts every continuous-assign LHS expression, asserting every baseline
+LHS is driven in all three defined configs.  Standalone exit semantics: 0
+pass, 1 missing driver(s), 2 tool/preprocess error.
+
+**Before repair** (`driver_audit.py` exit **1**):
+```
+OK   ct_idu_is_dp.v / ct_idu_is_pipe_entry.v / ct_idu_is_aiq0.v /
+     ct_idu_is_aiq0_entry.v / ct_idu_is_aiq1.v / ct_idu_is_aiq1_entry.v /
+     ct_idu_top.v : baseline continuous-assign LHS preserved in all 3 configs
+FAIL ct_idu_rf_dp.v: 2 baseline continuous-assign LHS net(s) undriven in config p2bparallel:
+       - dp_ctrl_rf_pipe0_eu_sel[3:0]
+       - dp_ctrl_rf_pipe1_eu_sel[1:0]
+FAIL ct_idu_rf_dp.v: 2 baseline continuous-assign LHS net(s) undriven in config p2bswitch:
+       - dp_ctrl_rf_pipe0_eu_sel[3:0]
+       - dp_ctrl_rf_pipe1_eu_sel[1:0]
+```
+No other file/net was lost (pipe1's full output cluster and all other
+unconditional rf_dp continuous assigns were verified present).
+
+**After repair** (`driver_audit.py` exit **0**):
+```
+OK   ct_idu_is_dp.v: baseline continuous-assign LHS preserved in all 3 defined configs
+OK   ct_idu_is_pipe_entry.v: baseline continuous-assign LHS preserved in all 3 defined configs
+OK   ct_idu_is_aiq0.v: baseline continuous-assign LHS preserved in all 3 defined configs
+OK   ct_idu_is_aiq0_entry.v: baseline continuous-assign LHS preserved in all 3 defined configs
+OK   ct_idu_is_aiq1.v: baseline continuous-assign LHS preserved in all 3 defined configs
+OK   ct_idu_is_aiq1_entry.v: baseline continuous-assign LHS preserved in all 3 defined configs
+OK   ct_idu_rf_dp.v: baseline continuous-assign LHS preserved in all 3 defined configs
+OK   ct_idu_top.v: baseline continuous-assign LHS preserved in all 3 defined configs
+AUDIT PASS: no baseline continuous-assign drivers lost in any config
+```
+Logs: `/home/yanlu/gentmp/audit_before.log`, `/home/yanlu/gentmp/audit_after.log`.
+
+### Repair validation gates
+
+1. **Generator check after repair**
+   ```
+   python3 core/generator/vendor_surgery.py --check
+   ```
+   exit **0**, all 8 files byte-identical (`ct_idu_rf_dp.v` regenerated with the
+   missing eu_sel drivers; only that vendor file changed in this repair round).
+
+2. **Driver audit after repair** — `python3 core/generator/driver_audit.py`
+   exit **0** (full before/after output above; log
+   `/home/yanlu/gentmp/audit_after.log`).
+
+3. **No-define preprocess token identity re-verified** for all 8 touched
+   vendor files vs `HEAD`: all `verilator -E` exits 0/0, normalized token
+   streams identical (dp 5648, pipe_entry 1127, aiq0 1915, aiq0_entry 2059,
+   aiq1 1944, aiq1_entry 1989, rf_dp 3553, top 6503).
+
+4. **Matrix rebuild + run** — exact command (disk `TMPDIR`, harness
+   `SIM_JOBS` left at default 6, `SIM_TIMEOUT=5400` for contended matrix;
+   healthy expected 36,864 units, old broken run exceeded 200k units and
+   timed out at 1800s):
+   ```
+   TMPDIR=/home/yanlu/gentmp/tmp REBUILD_SIM=1 THREADS=16 SIM_TIMEOUT=5400 \
+     BUILDS="p2bparallel p2bswitch" ci/p2a/run_p2a.sh \
+     p2b_alu_matrix p2b_cmp_forms p2b_muldiv_storm
+   ```
+   Harness exit **0** (log `/home/yanlu/gentmp/harness_p2b.log`), all 6 cells
+   **PASS**:
+   | Build | Case | Verdict | P2BDET p0 | P2BDET p1 | Pairing |
+   |---|---|---|---|---|---|
+   | p2bparallel | p2b_alu_matrix | PASS | compares=4219 errors=0 tv=0 | compares=2531 errors=0 tv=0 | aiq0:ok aiq1:ok |
+   | p2bparallel | p2b_cmp_forms | PASS | compares=658 errors=0 tv=0 | compares=474 errors=0 tv=0 | aiq0:ok aiq1:ok |
+   | p2bparallel | p2b_muldiv_storm | PASS | compares=1397 errors=0 tv=0 | compares=1097 errors=0 tv=0 | aiq0:ok aiq1:ok |
+   | p2bswitch | p2b_alu_matrix | PASS | compares=4219 errors=0 tv=0 | compares=2531 errors=0 tv=0 | aiq0:ok aiq1:ok |
+   | p2bswitch | p2b_cmp_forms | PASS | compares=658 errors=0 tv=0 | compares=474 errors=0 tv=0 | aiq0:ok aiq1:ok |
+   | p2bswitch | p2b_muldiv_storm | PASS | compares=1397 errors=0 tv=0 | compares=1097 errors=0 tv=0 | aiq0:ok aiq1:ok |
+   Sim logs contain `UISA_P2BDET FINAL pipe=0 ... errors=0 type_viol=0`
+   and `pipe=1 ...` active compare lines in every cell; 0 non-zero
+   errors/type_viol across all P2BDET/P2PAIR FINAL lines
+   (`/home/yanlu/gentmp/gate_ab.log`).
+
+5. **Workload parity probe** — standalone `p2b_alu_matrix` run on the rebuilt
+   `obj_dir_p2bparallel/Vtop` binary with stderr probe capture:
+   ```
+   cd smart_run/work/p2a_runs/p2bparallel__p2b_alu_matrix
+   timeout 5400 ../../obj_dir_p2bparallel/Vtop +verilator+seed+12345 \
+     > /home/yanlu/gentmp/probe_alu.out 2> /home/yanlu/gentmp/probe_alu.err
+   ```
+   Exit **0** (`PROBE_RC:0` in `/home/yanlu/gentmp/probe_alu.rc`).  Probe
+   lines at 4096-unit intervals: 4096, 8192, ..., **36864** (9 ticks; last
+   tick `[probe] time=36864`), matching the healthy reference
+   `p2parallel` completion 36,864 time-units within the 4096 probe quantum
+   (and report `UISA_MON FINAL total_valid=7730 error_count=0 divergence=0`
+   matches the healthy reference log's total_valid=7730 exactly).  No
+   timeout; sim finished successfully.

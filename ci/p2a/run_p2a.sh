@@ -33,6 +33,13 @@ CODE_BASE_PATH="$ROOT/C910_RTL_FACTORY"
 THREADS="${THREADS:-$(nproc)}"
 SIM_TIMEOUT="${SIM_TIMEOUT:-1800}"
 REBUILD_SIM="${REBUILD_SIM:-0}"
+
+# Source-state stamp: regenerated vendor surgery or mapper edits must
+# invalidate cached simulators, otherwise stale pre-repair binaries are
+# silently reused (lesson: 2026-12-30 eu_sel wiring-gap bug).
+sim_src_stamp() {
+  { cat "$ROOT"/C910_RTL_FACTORY/gen_rtl/idu/rtl/ct_idu_*.v         "$ROOT"/core/rtl/ct_idu_uop_*.v "$ROOT"/core/generated/uisa_defs.v 2>/dev/null;     echo "$*"; } | sha256sum | cut -d' ' -f1
+}
 P2_MAPPER_FILE="$ROOT/core/rtl/ct_idu_uop_p2map.v"
 P2B_P0MAP_FILE="$ROOT/core/rtl/ct_idu_uop_p0map.v"
 P2B_P1MAP_FILE="$ROOT/core/rtl/ct_idu_uop_p1map.v"
@@ -240,7 +247,9 @@ p2_extra_files() {
 build_default() {
   local simlog="$LOGDIR/sim_build_default.log"
   cd "$WORK"
-  if [ -x "$WORK/obj_dir/Vtop" ] && [ "$REBUILD_SIM" != 1 ]; then
+  local dstamp="$WORK/obj_dir/.uisa_src_stamp"
+  if [ -x "$WORK/obj_dir/Vtop" ] && [ "$REBUILD_SIM" != 1 ] \
+     && [ -f "$dstamp" ] && [ "$(cat "$dstamp" 2>/dev/null)" = "$(sim_src_stamp default)" ]; then
     BSTATUS[default]=OK; BNOTE[default]="reused baseline obj_dir/Vtop"; return
   fi
   info "building default reference simulator (log: $simlog)"
@@ -253,6 +262,7 @@ build_default() {
      || [ ! -x obj_dir/Vtop ]; then
     BSTATUS[default]=FAIL; BNOTE[default]="default verilator build failed (see $simlog)"
   else
+    sim_src_stamp default > "$dstamp"
     BSTATUS[default]=OK; BNOTE[default]="built obj_dir/Vtop"
   fi
 }
@@ -280,7 +290,9 @@ build_p2() {
       [ -f "$f" ] || req_ok=0
     done
   fi
-  if [ -x "$WORK/$objdir/Vtop" ] && [ "$REBUILD_SIM" != 1 ] && [ "$req_ok" = 1 ]; then
+  local pstamp="$WORK/$objdir/.uisa_src_stamp"
+  if [ -x "$WORK/$objdir/Vtop" ] && [ "$REBUILD_SIM" != 1 ] && [ "$req_ok" = 1 ] \
+     && [ -f "$pstamp" ] && [ "$(cat "$pstamp" 2>/dev/null)" = "$(sim_src_stamp "$name $defs")" ]; then
     BSTATUS[$name]=OK; BNOTE[$name]="reused $objdir/Vtop"; return
   fi
 
@@ -332,6 +344,7 @@ build_p2() {
     BNOTE[$name]="make failed for $objdir (see $simlog)"
     return
   fi
+  sim_src_stamp "$name $defs" > "$pstamp"
   BSTATUS[$name]=OK
   BNOTE[$name]="built $objdir/Vtop"
 }
@@ -679,20 +692,47 @@ ln -sfn "$SMART/tests" "$RUNROOT/tests"
 # ---------------------------------------------------------------------------
 # Run matrix
 # ---------------------------------------------------------------------------
-pids=()
+# Verilator -O0 sims are memory-bandwidth/latency bound: unbounded forking
+# of the build x case matrix (up to ~90 concurrent Vtop instances) heavily
+# oversubscribes the memory system and multiplies wall-clock per sim, which
+# previously caused spurious SIM-TIMEOUT failures.  SIM_JOBS caps concurrent
+# simulations; default keeps total load well under memory-bandwidth saturation.
+SIM_JOBS="${SIM_JOBS:-6}"
+info "running matrix with at most $SIM_JOBS concurrent simulations"
+run_queue=()
 for b in "${builds[@]}"; do
   for c in "${cases[@]}"; do
+    run_queue+=("$b|$c")
+  done
+done
+qi=0
+declare -A active=()
+while [ "$qi" -lt "${#run_queue[@]}" ] || [ "${#active[@]}" -gt 0 ]; do
+  # Launch while slots are free.
+  while [ "$qi" -lt "${#run_queue[@]}" ] && [ "${#active[@]}" -lt "$SIM_JOBS" ]; do
+    IFS='|' read -r b c <<< "${run_queue[$qi]}"
+    qi=$((qi+1))
     resultf="$LOGDIR/result_${b}__${c}"
     rm -f "$resultf" "$LOGDIR/cov_${b}__${c}" "$LOGDIR/covb_${b}__${c}"
     if [ "${BSTATUS[$b]}" != OK ]; then
       printf '%s|%s|%s|%s\n' "$b" "$c" "${BSTATUS[$b]}" "${BNOTE[$b]}" > "$resultf"
     else
       run_one "$b" "$c" &
-      pids+=("$!")
+      active[$!]=1
     fi
   done
+  # Reap finished children.
+  for pid in "${!active[@]}"; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid" 2>/dev/null || true
+      unset 'active[$pid]'
+    fi
+  done
+  # If nothing could launch and nothing finished, block briefly.
+  if { [ "$qi" -ge "${#run_queue[@]}" ] || [ "${#active[@]}" -ge "$SIM_JOBS" ]; } && [ "${#active[@]}" -gt 0 ]; then
+    sleep 2
+  fi
 done
-for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
 
 # ---------------------------------------------------------------------------
 # Matrix-level detector coverage aggregate check (per OK P2 build)
