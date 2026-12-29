@@ -17,7 +17,7 @@ Command from repository root:
 ```bash
 ci/floor/run_floor.sh
 # exit status: 0
-# total wall time: 928 s (~15.5 min; cases run concurrently)
+# total wall time: 1011 s (~16.8 min; cases run concurrently)
 ```
 
 | Case | Result | Evidence / blocker |
@@ -27,7 +27,7 @@ ci/floor/run_floor.sh
 | `ISA_FP` | **PASS** | `logs/ISA_FP.report` = `TEST PASS`; zfh half-precision assembled via `.option arch, +zfh` |
 | `ISA_AMO` | **PASS** | `logs/ISA_AMO.report` = `TEST PASS` (AMO aq/rl split paths exercised) |
 | `ISA_BARRIER` | **PASS** | `logs/ISA_BARRIER.report` = `TEST PASS` |
-| `ISA_THEAD` | **SKIP** | Debian binutils 2.44 cannot assemble T-HEAD custom ALU / indexed-load / immediate-address load-store / FP indexed load-store opcodes; no unsupported CSRs. Full list below. |
+| `ISA_THEAD` | **PASS** | `logs/ISA_THEAD.report` = `TEST PASS`; T-HEAD custom ALU / indexed / immediate-indexed / multi-register / FP-indexed opcodes encoded via `.word` from RTL |
 | `cache_op` | **PASS** | `logs/cache_op.report` = `TEST PASS`; cache-maintenance mnemonics encoded via `.word` from RTL |
 
 Summary table printed by the driver:
@@ -40,7 +40,7 @@ MMU          PASS   run_case.report=TEST PASS
 ISA_FP       PASS   run_case.report=TEST PASS
 ISA_AMO      PASS   run_case.report=TEST PASS
 ISA_BARRIER  PASS   run_case.report=TEST PASS
-ISA_THEAD    SKIP   toolchain assemble error (234 lines): unrecognized opcode `extu x14,x12,1,1';...
+ISA_THEAD    PASS   run_case.report=TEST PASS
 cache_op     PASS   run_case.report=TEST PASS
 ```
 
@@ -86,6 +86,30 @@ This is a copy of the baseline preprocessor with these additions:
    with funct3=011, opcode=0001011, register operand in bits 19:15):
    `dcache.iall/call/ciall/isw/csw/cisw/iva/cva/civa/cval1/ipa/cpa/cpal1/cipa`
    and `icache.iall/ialls/iva/ipa`.
+4. **T-HEAD custom ISA_THEAD mnemonics** emitted as `.word` encodings with
+   opcode `0x0B` (all bitfield layouts documented in the module docstring with
+   per-file source lines):
+   * custom ALU `rev/revw/ff0/ff1/tstnbz/tst/ext/extu/mveqz/mvnez`
+     (`ct_idu_rf_pipe0_decd.v:652-702`);
+   * integer indexed loads/stores `lrb..lurwu` / `srb..surd`
+     (`ct_idu_rf_pipe3_decd.v:422-617`, `ct_idu_rf_pipe4_decd.v:577-731`,
+     sel5 in bits 31:27, shift mode op[26:25]);
+   * FP indexed loads/stores `flrw/flrd/flurw/flurd` / `fsrw/fsrd/fsurw/fsurd`
+     (`ct_idu_rf_pipe3_decd.v:632-677`, `ct_idu_rf_pipe4_decd.v:753-819`,
+     funct3=110/111);
+   * immediate-offset post-pre-indexed `l*ib/l*ia/s*ib/s*ia` (cskyee split
+     type 2; patterns `ct_idu_id_decd_special.v:100-123`,
+     `ct_idu_id_decd.v:2649-2775`, fields `ct_idu_id_split_short.v:361-465`);
+   * multi-register `lwd/lwud/ldd/swd/sdd` (cskyee split type 3; patterns
+     `ct_idu_id_decd_special.v:128-134`, `ct_idu_id_decd.v:2691-2775`,
+     fields `ct_idu_id_split_short.v:487-503`).
+
+   GNU objdump 2.44 does not decode T-Head custom opcodes (prints `.word`).
+   Emitted words were cross-checked by matching each `.word` against the exact
+   RTL casez patterns above and by decoding shared categories with
+   `core/generator/golden_rv64.py` (custom ALU/indexed/FP fields agree), plus
+   emulating the split type2/3 field/offset equations for `l*ib/l*ia/lwd/...`.
+   No T-Head CSR names remain unsupported.
 
 The baseline XTheadMemIdx store rewrite, T-HEAD CSR rewrite, `sync` -> `fence`,
 `norvc` handling, and `.option nopic` are retained.
@@ -137,50 +161,39 @@ PASS cases.
   `icache.*`/`dcache.*` maintenance instructions and `mhcr`/`mcor` control.
   Report: `logs/cache_op.report` = `TEST PASS`.
 
-### SKIP case: `ISA_THEAD`
-
-`smart_run/tests/cases/ISA/ISA_THEAD/isa_thead_smoke.s` did not assemble with
-Debian binutils 2.44 (`ci/floor/logs/case_build_ISA_THEAD.log`, 234 `Error:`
-lines). There were **no unsupported CSR errors** (all CSRs used are standard or
-in the existing T-HEAD map). Every failure was `unrecognized opcode`, covering
-these T-HEAD custom instruction groups:
-
-1. **Custom ALU register/immediate operations**
-   (`ct_idu_id_decd.v` performance-extension decode):
-   `rev`, `ff0`, `ff1`, `ext`, `extu`, `mveqz`, `mvnez`.
-2. **Indexed loads** (`ct_idu_rf_pipe3_decd.v` / `ct_idu_id_decd.v`, bits
-   31:27 select data type, bits 26:25 select address-update mode, rs1/rs2/rd):
-   `lrb`, `lrbu`, `lrh`, `lrhu`, `lrw`, `lrwu`, `lrd`,
-   `lurb`, `lurbu`, `lurh`, `lurhu`, `lurw`, `lurwu`, `lurd`.
-3. **Immediate-offset loads with writeback/index update**:
-   `lbib`, `lbia`, `lbuib`, `lbuia`,
-   `lhib`, `lhia`, `lhuib`, `lhuia`,
-   `lwib`, `lwia`, `lwuib`, `lwuia`,
-   `ldib`, `ldia`, and multi-register `lwd`, `lwud`, `ldd`.
-4. **Immediate-offset stores with writeback/index update**:
-   `sbib`, `sbia`, `shib`, `shia`,
-   `swib`, `swia`, `sdib`, `sdia`, and multi-register `swd`, `sdd`.
-5. **FP indexed loads/stores** (`pipe4_decd`, funct3=111):
-   `flrw`, `flrd`, `flurw`, `flurd`, `fsrw`, `fsrd`, `fsurw`, `fsurd`.
-
-The existing baseline preprocessor handles only XTheadMemIdx *store* mnemonics
-`srb/srh/srw/srd/surb/surh/surw/surd` (not used in this smoke file). Extending
-`ISA_THEAD` would require `.word` encoders for all five groups above, including
-their pre/post-increment, index, and multi-register operand bit layouts from the
-C910 split/decode RTL. That was left blocked/documented rather than guessing
-encodings; the test should be run with the upstream T-HEAD toolchain or after a
-verified encoder is added.
+* **`ISA_THEAD`** — `smart_run/tests/cases/ISA/ISA_THEAD/isa_thead_smoke.s`;
+  234 previously-unsupported T-HEAD custom instruction lines are emitted as
+  `.word` by `preprocess_asm.py` (5 groups listed above). Exercises the custom
+  ALU family (`rev`, `ff0`, `ff1`, `ext`, `extu`, `mveqz`, `mvnez`), integer
+  indexed loads/stores with all shift modes, immediate-offset indexed loads/
+  stores (`ldib/ldia/sdib/sdia/lwib/.../sbib/sbia`), multi-register
+  `lwd/lwud/ldd/swd/sdd`, and FP indexed `flrw/flrd/flurw/flurd/fsrw/fsrd/
+  fsurw/fsurd`. Built cleanly (`logs/case_build_ISA_THEAD.log` empty) and
+  simulated to `logs/ISA_THEAD.report` = `TEST PASS` with the success banner
+  in `logs/ISA_THEAD.sim.log`. Runtime PASS confirms the `.word` encodings
+  are correct (not just assembler-accepted); no encoding-vs-RTL discrepancy
+  was observed. No unsupported CSR names were involved.
 
 ## Validation
 
 ```
 $ ci/floor/run_floor.sh
 ...
-exit=0 wall=928s
+exit=0 wall=1011s
 ```
 
-* Driver exit status: **0** (6 PASS, 1 SKIP, 0 FAIL).
+* Driver exit status: **0** (7 PASS, 0 SKIP, 0 FAIL).
+* `ci/floor/logs/ISA_THEAD.report` contains exactly `TEST PASS`;
+  `ci/floor/logs/ISA_THEAD.sim.log` ends with the success banner
+  (`simulation finished successfully`); `case_build_ISA_THEAD.log` is empty.
 * Logs/reports: `ci/floor/logs/` (per-case `.sim.log`, `.report`,
-  `case_build_<case>.log`; `ISA_THEAD` has the full assemble-error build log).
-* RTL / baseline integrity: `git diff --stat C910_RTL_FACTORY ci/baseline
-  ci/toolchain smart_run/setup smart_run/tests` produced no output.
+  `case_build_<case>.log`).
+* Encoding cross-check: all 234 emitted `.word`s matched against the RTL
+  casez patterns from `ct_idu_rf_pipe0/3/4_decd.v` and the splitter field
+  equations in `ct_idu_id_split_short.v`; shared custom-ALU/indexed/FP words
+  also decoded via `core/generator/golden_rv64.py`. GNU objdump 2.44 prints
+  `.word` for T-Head custom opcodes, so objdump disassembly was not usable as
+  a decoder oracle.
+* Scope / integrity: this floor work modifies only `ci/floor/` (preprocessor,
+  `FLOOR.md`, logs); it does not modify `C910_RTL_FACTORY`, `ci/baseline`,
+  `ci/toolchain`, `smart_run/setup`, `smart_run/tests`, or the RTL model.

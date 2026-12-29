@@ -1,0 +1,17 @@
+	********* Init Program *********
+	********* Wipe memory to 0 *********
+	********* Read program *********
+	********* Load program to memory *********
+UISA_TRACE: writing to trace_a.log
+
+Hello Friend!
+Welcome to T-HEAD World!
+
+a is 1!
+ iss 2!
+c is 0!
+!!! PASS !!!after ASM c is changed to 3!
+**********************************************
+*    simulation finished successfully        *
+**********************************************
+- ../logical/tb/tb_verilator.v:315: Verilog $finish

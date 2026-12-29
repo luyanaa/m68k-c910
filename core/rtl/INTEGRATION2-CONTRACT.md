@@ -137,7 +137,9 @@ module ct_idu_uop_p2det(
 - **path_cov 裁决（2026-12-29）**：p2det 端口无法观测 bypass/entry/replay
   （BIQ 内部信号），p2det 的 path_cov 恒 0 为设计使然；路径覆盖证据改由
   B1 pairing 站点（`UISA_P2PAIR FINAL site=bypass|entry|issue|freeze` 各行
-  errors 与覆盖存在性）+ B1 在 BIQ 内加的 replay 覆盖计数承担。B3 的
+  errors 与覆盖存在性）+ B1 在 BIQ 内加的 replay 覆盖计数承担——**格式已冻结**：
+  `UISA_P2PAIR FINAL site=replay count=<n> errors=0`（count 代理语义：
+  issue 时该 entry 曾历至少一拍 freeze/launch-fail 的非首发命中计数）。B3 的
   硬门相应改为：form_cov 必达位>0 + pairing 各站点行存在且 errors=0 +
   replay 覆盖计数>0。
 - 覆盖分类：p2det 内部用 legacy_opcode[1:0]/[15:10] 等区分压缩形态，用

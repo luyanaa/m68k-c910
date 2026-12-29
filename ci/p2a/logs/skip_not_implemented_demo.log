@@ -1,0 +1,15 @@
+=== SKIP-NOT-IMPLEMENTED demo (mapper missing + simulated verilator failure) ===
+[p2a] building p2parallel simulator (log: /tmp/opencode/skiptest/ci/p2a/logs/sim_build_p2parallel.log)
+
+BUILD        CASE                     RESULT               NOTE
+-----        ----                     ------               ----
+p2parallel   p2a_branch_matrix        SKIP-NOT-IMPLEMENTED RTL not yet implemented: missing core/rtl/ct_idu_uop_p2map.v (verilator build failed; see /tmp/opencode/skiptest/ci/p2a/logs/sim_build_p2parallel.log)
+EXIT=0
+
+=== FAIL demo (mapper present + simulated verilator build failure) ===
+[p2a] building p2parallel simulator (log: /tmp/opencode/skiptest/ci/p2a/logs/sim_build_p2parallel.log)
+
+BUILD        CASE                     RESULT               NOTE
+-----        ----                     ------               ----
+p2parallel   p2a_branch_matrix        FAIL                 verilator build failed with P2 mapper present (see /tmp/opencode/skiptest/ci/p2a/logs/sim_build_p2parallel.log)
+EXIT=1

@@ -1,0 +1,7 @@
+# Task3 trace validation (hello_world default+UISA_TRACE, run twice)
+trace_a lines: 4719
+trace_b lines: 4719
+trace_diff: A RET=2324 WB=2395 | B RET=2324 WB=2395
+RETIRE STREAM MATCH: 2324 records
+WB EVENT STREAM MATCH: 2395 events
+trace_diff: CLEAN

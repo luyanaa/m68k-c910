@@ -1,0 +1,30 @@
+=== detector gate good (biq_fill, form_cov=3fff, pairing+replay)
+
+BUILD        CASE                     RESULT               NOTE
+-----        ----                     ------               ----
+p2parallel   p2a_biq_fill             PASS                 TEST PASS compares=10 errors=0 type_viol=0 form_cov=3fff path_cov=0 req=0x6 (satisfied via B1 pairing/replay evidence)
+EXIT=0
+=== detector errors>0 hard fail
+
+BUILD        CASE                     RESULT               NOTE
+-----        ----                     ------               ----
+p2parallel   p2a_biq_fill             FAIL                 detector gate failed compares=10 errors=2 type_viol=0 form_cov=73f(req=0x73f) path_cov=0 req=0x6 (satisfied via B1 pairing/replay evidence) viol=0 (see /tmp/opencode/dettest/ci/p2a/logs/p2parallel__p2a_biq_fill.sim.log)
+
+MATRIX DETECTOR COVERAGE FAIL: p2parallel: aggregate form_cov=0x73f req=0x3fff path_cov=0x6 req=0x6; 
+EXIT=1
+=== detector missing required form bit
+
+BUILD        CASE                     RESULT               NOTE
+-----        ----                     ------               ----
+p2parallel   p2a_biq_fill             FAIL                 detector gate failed compares=10 errors=0 type_viol=0 form_cov=7fe(req=0x73f) path_cov=0 req=0x6 (satisfied via B1 pairing/replay evidence) viol=0 (see /tmp/opencode/dettest/ci/p2a/logs/p2parallel__p2a_biq_fill.sim.log)
+
+MATRIX DETECTOR COVERAGE FAIL: p2parallel: aggregate form_cov=0x7fe req=0x3fff path_cov=0x6 req=0x6; 
+EXIT=1
+=== detector missing replay evidence
+
+BUILD        CASE                     RESULT               NOTE
+-----        ----                     ------               ----
+p2parallel   p2a_biq_fill             FAIL                 detector gate failed compares=10 errors=0 type_viol=0 form_cov=73f(req=0x73f) path_cov=0 req=0x6 (B1 pairing/replay evidence missing: bypass=1 entry=1 issue=1 freeze=1 pair_err=0 replay=0) viol=0 (see /tmp/opencode/dettest/ci/p2a/logs/p2parallel__p2a_biq_fill.sim.log)
+
+MATRIX DETECTOR COVERAGE FAIL: p2parallel: aggregate form_cov=0x73f req=0x3fff path_cov=0x0 req=0x6; 
+EXIT=1

@@ -429,6 +429,68 @@ module top(
       virtual_counter[31:0] <= virtual_counter[31:0] +1'b1;
   end 
   
+`ifdef UISA_TRACE
+  // ---------------- additive UISA_TRACE retire/writeback trace ------------
+  // Retire anchor: core0_pad_retire0/1/2 + *_pc (40-bit; bit0 tied 0).
+  // Writeback visibility (physical preg + value; NOT architectural reg id):
+  //   pipe0: iu_idu_ex2_pipe0_wb_preg_vld/_preg/_preg_data
+  //   pipe1: iu_idu_ex2_pipe1_wb_preg_vld/_preg/_preg_data
+  //   lsu  : lsu_idu_wb_pipe3_wb_preg_vld/_preg/_preg_data
+  // WB occurs earlier than retire and is not retire-slot aligned; the RET
+  // lines are the authoritative retire stream. File from +TRACE_FILE=<path>.
+`define tr_wb0_vld  `CPU_TOP.x_ct_top_0.x_ct_core.x_ct_iu_top.x_ct_iu_rbus.iu_idu_ex2_pipe0_wb_preg_vld
+`define tr_wb0_preg `CPU_TOP.x_ct_top_0.x_ct_core.x_ct_iu_top.x_ct_iu_rbus.iu_idu_ex2_pipe0_wb_preg
+`define tr_wb0_data `CPU_TOP.x_ct_top_0.x_ct_core.x_ct_iu_top.x_ct_iu_rbus.iu_idu_ex2_pipe0_wb_preg_data
+`define tr_wb1_vld  `CPU_TOP.x_ct_top_0.x_ct_core.x_ct_iu_top.x_ct_iu_rbus.iu_idu_ex2_pipe1_wb_preg_vld
+`define tr_wb1_preg `CPU_TOP.x_ct_top_0.x_ct_core.x_ct_iu_top.x_ct_iu_rbus.iu_idu_ex2_pipe1_wb_preg
+`define tr_wb1_data `CPU_TOP.x_ct_top_0.x_ct_core.x_ct_iu_top.x_ct_iu_rbus.iu_idu_ex2_pipe1_wb_preg_data
+`define tr_lwb_vld  `CPU_TOP.x_ct_top_0.x_ct_core.x_ct_lsu_top.x_ct_lsu_ld_wb.lsu_idu_wb_pipe3_wb_preg_vld
+`define tr_lwb_preg `CPU_TOP.x_ct_top_0.x_ct_core.x_ct_lsu_top.x_ct_lsu_ld_wb.lsu_idu_wb_pipe3_wb_preg
+`define tr_lwb_data `CPU_TOP.x_ct_top_0.x_ct_core.x_ct_lsu_top.x_ct_lsu_ld_wb.lsu_idu_wb_pipe3_wb_preg_data
+
+  integer tr_fd;
+  integer tr_cycle;
+  reg [8*256-1:0] tr_filename;
+  initial begin
+    tr_fd = 0;
+    tr_cycle = 0;
+    if (!$value$plusargs("TRACE_FILE=%s", tr_filename))
+      tr_filename = "uisa_trace.log";
+    tr_fd = $fopen(tr_filename, "w");
+    if (tr_fd == 0)
+      $display("UISA_TRACE ERROR: cannot open %0s", tr_filename);
+    else
+      $display("UISA_TRACE: writing to %0s", tr_filename);
+  end
+
+  always @(posedge clk) begin
+    if (tr_fd != 0) begin
+      if (!`CPU_RST) begin
+        tr_cycle = 0;
+      end else begin
+        tr_cycle = tr_cycle + 1;
+        if (`tb_retire0)
+          $fwrite(tr_fd, "RET %0d 0 %010x\n", tr_cycle, `retire0_pc);
+        if (`tb_retire1)
+          $fwrite(tr_fd, "RET %0d 1 %010x\n", tr_cycle, `retire1_pc);
+        if (`tb_retire2)
+          $fwrite(tr_fd, "RET %0d 2 %010x\n", tr_cycle, `retire2_pc);
+        if (`tr_wb0_vld)
+          $fwrite(tr_fd, "WB %0d p0 %02x %016x\n", tr_cycle, `tr_wb0_preg, `tr_wb0_data);
+        if (`tr_wb1_vld)
+          $fwrite(tr_fd, "WB %0d p1 %02x %016x\n", tr_cycle, `tr_wb1_preg, `tr_wb1_data);
+        if (`tr_lwb_vld)
+          $fwrite(tr_fd, "WB %0d p3 %02x %016x\n", tr_cycle, `tr_lwb_preg, `tr_lwb_data);
+        $fflush(tr_fd);
+      end
+    end
+  end
+  final begin
+    if (tr_fd != 0)
+      $fclose(tr_fd);
+  end
+`endif
+
   //always @(*)
   //begin
   //if(virtual_counter[31:0]> 32'h3000000) $finish;

@@ -1,0 +1,5 @@
+# Default-build validation of the four S4 branch cases (result rows)
+default|p2a_branch_matrix|PASS|run_case.report=TEST PASS
+default|p2a_branch_compress|PASS|run_case.report=TEST PASS
+default|p2a_branch_linksplit|PASS|run_case.report=TEST PASS
+default|p2a_biq_fill|PASS|run_case.report=TEST PASS
