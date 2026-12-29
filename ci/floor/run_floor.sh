@@ -172,7 +172,7 @@ run_one() {
 
   local rc=0
   if [ "$SIM" = verilator ]; then
-    ( cd "$dir" && timeout "$SIM_TIMEOUT" "$WORK/obj_dir/Vtop" ) > "$simlog" 2>&1 || rc=$?
+    ( cd "$dir" && timeout "$SIM_TIMEOUT" "$WORK/obj_dir/Vtop" "${UISA_SIM_ARGS:-+verilator+seed+12345}" ) > "$simlog" 2>&1 || rc=$?
   else
     ( cd "$dir" && timeout "$SIM_TIMEOUT" vvp "$WORK/xuantie_core.vvp" ) > "$simlog" 2>&1 || rc=$?
   fi

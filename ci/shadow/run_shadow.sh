@@ -40,7 +40,7 @@ build_sim() {
   fi
   rm -rf obj_dir_shadow
   verilator -cc --exe --top-module top -O0 --x-assign 0 -Wno-fatal \
-    --no-timing +define+NO_DUMP +define+UISA_SHADOW \
+    --no-timing --output-split 10000 +define+NO_DUMP +define+UISA_SHADOW \
     +incdir+"$ROOT/core/generated" \
     -f ../logical/filelists/sim_verilator.fl \
     "$ROOT/core/rtl/ct_idu_uop_rv64.v" \
@@ -82,7 +82,7 @@ run_case() {
     printf '%s FAIL build (see %s)\n' "$case" "$buildlog" > "$resultf"
     return 1
   fi
-  ( cd "$dir" && timeout "$SIM_TIMEOUT" "$WORK/obj_dir_shadow/Vtop" ) > "$simlog" 2>&1 || rc=$?
+  ( cd "$dir" && timeout "$SIM_TIMEOUT" "$WORK/obj_dir_shadow/Vtop" "${UISA_SIM_ARGS:-+verilator+seed+12345}" ) > "$simlog" 2>&1 || rc=$?
   rc=${rc:-0}
   report="$(cat "$dir/run_case.report" 2>/dev/null || echo MISSING)"
   local monerr montot

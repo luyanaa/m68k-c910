@@ -144,6 +144,16 @@ def transform(text):
 
 
 def main():
+    import os, sys
+    for a in sys.argv[1:]:
+        ap = os.path.realpath(a)
+        if "/smart_run/tests/" in ap:
+            sys.stderr.write(
+                "FATAL: refusing to rewrite test SOURCE in place: %s\n"
+                "preprocess_asm.py is destructive in-place; only run it on "
+                "copies inside run/build directories. (incident 2026-12-29: "
+                "ISA_IMAC source corruption broke width-sensitive tests)\n" % ap)
+            sys.exit(2)
     for path in sys.argv[1:]:
         with open(path, "r") as f:
             text = f.read()

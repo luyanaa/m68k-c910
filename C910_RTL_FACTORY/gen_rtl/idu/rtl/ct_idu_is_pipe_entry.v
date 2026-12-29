@@ -80,6 +80,10 @@ module ct_idu_is_pipe_entry(
   x_create_dp_en,
   x_create_gateclk_en,
   x_entry_vld,
+`ifdef UISA_P2
+  x_create_p2x,
+  x_read_p2x,
+`endif
   x_read_data
 );
 
@@ -150,6 +154,10 @@ input            x_create_dp_en;
 input            x_create_gateclk_en;                    
 input            x_entry_vld;                            
 output  [270:0]  x_read_data;                            
+`ifdef UISA_P2
+input   [56 :0]  x_create_p2x;                           
+output  [56 :0]  x_read_p2x;                             
+`endif
 
 // &Regs; @28
 reg              entry_alu;                              
@@ -186,6 +194,9 @@ reg              entry_mtvr;
 reg              entry_mult;                             
 reg              entry_no_spec;                          
 reg     [31 :0]  entry_opcode;                           
+`ifdef UISA_P2
+reg     [56 :0]  entry_p2x;                              
+`endif
 reg              entry_pcall;                            
 reg              entry_pcfifo;                           
 reg              entry_pipe6;                            
@@ -810,6 +821,20 @@ begin
   end
 end
 
+`ifdef UISA_P2
+// Pass 2a B1: sibling pipe2 payload staging with identical create_clk /
+// x_create_dp_en qualification as entry_opcode; flush clears valid only.
+always @(posedge create_clk or negedge cpurst_b)
+begin
+  if(!cpurst_b)
+    entry_p2x[56:0]              <= 57'b0;
+  else if(x_create_dp_en)
+    entry_p2x[56:0]              <= x_create_p2x[56:0];
+  else
+    entry_p2x[56:0]              <= entry_p2x[56:0];
+end
+`endif
+
 //rename for read output
 assign x_read_data[IS_OPCODE:IS_OPCODE-31]            = entry_opcode[31:0];
 assign x_read_data[IS_SRC0_VLD]                       = entry_src0_vld;
@@ -881,6 +906,9 @@ assign x_read_data[IS_VMB]                            = entry_vmb;
 assign x_read_data[IS_UNIT_STRIDE]                    = entry_unit_stride;
 assign x_read_data[IS_VAMO]                           = entry_vamo;
 assign x_read_data[IS_LCH_PREG]                       = entry_lch_preg;
+`ifdef UISA_P2
+assign x_read_p2x[56:0]                               = entry_p2x[56:0];
+`endif
 
 //==========================================================
 //              Source Dependency Information

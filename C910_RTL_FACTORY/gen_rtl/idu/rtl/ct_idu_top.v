@@ -13,6 +13,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+`ifdef UISA_P2
+`include "uisa_defs.v"
+`endif
+
 // &ModuleBeg; @24
 module ct_idu_top(
   cp0_idu_cskyee,
@@ -1925,6 +1929,16 @@ wire             dp_aiq_sdiq_create1_src_sel;
 wire    [81 :0]  dp_biq_bypass_data;                     
 wire    [81 :0]  dp_biq_create0_data;                    
 wire    [81 :0]  dp_biq_create1_data;                    
+`ifdef UISA_P2
+wire    [`UISA_P2X_WIDTH-1:0] uisa_p2_ir0;
+wire    [`UISA_P2X_WIDTH-1:0] uisa_p2_ir1;
+wire    [`UISA_P2X_WIDTH-1:0] uisa_p2_ir2;
+wire    [`UISA_P2X_WIDTH-1:0] uisa_p2_ir3;
+wire    [`UISA_P2X_WIDTH-1:0] uisa_p2_biq_bypass;
+wire    [`UISA_P2X_WIDTH-1:0] uisa_p2_biq_create0;
+wire    [`UISA_P2X_WIDTH-1:0] uisa_p2_biq_create1;
+wire    [`UISA_P2X_WIDTH-1:0] uisa_p2_biq_issue_read;
+`endif
 wire             dp_biq_create_src0_rdy_for_bypass;      
 wire             dp_biq_create_src1_rdy_for_bypass;      
 wire    [11 :0]  dp_biq_rf_lch_entry;                    
@@ -4673,6 +4687,15 @@ ct_idu_is_dp  x_ct_idu_is_dp (
   .dp_biq_bypass_data                      (dp_biq_bypass_data                     ),
   .dp_biq_create0_data                     (dp_biq_create0_data                    ),
   .dp_biq_create1_data                     (dp_biq_create1_data                    ),
+`ifdef UISA_P2
+  .dp_ir_inst0_p2x                         (uisa_p2_ir0                            ),
+  .dp_ir_inst1_p2x                         (uisa_p2_ir1                            ),
+  .dp_ir_inst2_p2x                         (uisa_p2_ir2                            ),
+  .dp_ir_inst3_p2x                         (uisa_p2_ir3                            ),
+  .dp_biq_bypass_p2x                       (uisa_p2_biq_bypass                     ),
+  .dp_biq_create0_p2x                      (uisa_p2_biq_create0                    ),
+  .dp_biq_create1_p2x                      (uisa_p2_biq_create1                    ),
+`endif
   .dp_biq_create_src0_rdy_for_bypass       (dp_biq_create_src0_rdy_for_bypass      ),
   .dp_biq_create_src1_rdy_for_bypass       (dp_biq_create_src1_rdy_for_bypass      ),
   .dp_ctrl_is_dis_inst2_ctrl_info          (dp_ctrl_is_dis_inst2_ctrl_info         ),
@@ -5144,6 +5167,9 @@ ct_idu_is_biq  x_ct_idu_is_biq (
   .biq_ctrl_full_updt_clk_en               (biq_ctrl_full_updt_clk_en              ),
   .biq_dp_issue_entry                      (biq_dp_issue_entry                     ),
   .biq_dp_issue_read_data                  (biq_dp_issue_read_data                 ),
+`ifdef UISA_P2
+  .biq_dp_issue_read_p2x                   (uisa_p2_biq_issue_read                 ),
+`endif
   .biq_top_biq_entry_cnt                   (biq_top_biq_entry_cnt                  ),
   .biq_xx_gateclk_issue_en                 (biq_xx_gateclk_issue_en                ),
   .biq_xx_issue_en                         (biq_xx_issue_en                        ),
@@ -5166,6 +5192,11 @@ ct_idu_is_biq  x_ct_idu_is_biq (
   .dp_biq_bypass_data                      (dp_biq_bypass_data                     ),
   .dp_biq_create0_data                     (dp_biq_create0_data                    ),
   .dp_biq_create1_data                     (dp_biq_create1_data                    ),
+`ifdef UISA_P2
+  .dp_biq_bypass_p2x                       (uisa_p2_biq_bypass                     ),
+  .dp_biq_create0_p2x                      (uisa_p2_biq_create0                    ),
+  .dp_biq_create1_p2x                      (uisa_p2_biq_create1                    ),
+`endif
   .dp_biq_create_src0_rdy_for_bypass       (dp_biq_create_src0_rdy_for_bypass      ),
   .dp_biq_create_src1_rdy_for_bypass       (dp_biq_create_src1_rdy_for_bypass      ),
   .dp_biq_rf_lch_entry                     (dp_biq_rf_lch_entry                    ),
@@ -5820,6 +5851,10 @@ ct_idu_rf_dp  x_ct_idu_rf_dp (
   .aiq1_xx_issue_en                       (aiq1_xx_issue_en                      ),
   .biq_dp_issue_entry                     (biq_dp_issue_entry                    ),
   .biq_dp_issue_read_data                 (biq_dp_issue_read_data                ),
+`ifdef UISA_P2
+  .biq_dp_issue_read_p2x                  (uisa_p2_biq_issue_read                ),
+  .ctrl_rf_pipe2_inst_vld                 (idu_iu_rf_bju_gateclk_sel             ),
+`endif
   .biq_xx_gateclk_issue_en                (biq_xx_gateclk_issue_en               ),
   .biq_xx_issue_en                        (biq_xx_issue_en                       ),
   .cp0_idu_icg_en                         (cp0_idu_icg_en                        ),
@@ -6636,6 +6671,7 @@ wire [46:0]  uisa_shadow_macro2;
 wire [46:0]  uisa_shadow_macro3;
 wire [31:0]  uisa_mon_error_count;
 wire [31:0]  uisa_mon_total_valid;
+wire [31:0]  uisa_mon_divergence;
 
 assign uisa_shadow_flush = rtu_idu_flush_fe || iu_yy_xx_cancel;
 
@@ -6702,15 +6738,55 @@ ct_idu_uop_mon  x_ct_idu_uop_mon (
                           dp_ctrl_ir_inst2_dst_x0,
                           dp_ctrl_ir_inst1_dst_x0,
                           dp_ctrl_ir_inst0_dst_x0}            ),
+  .legacy_src0_reg0     (dp_rt_inst0_src0_reg                ),
+  .legacy_src0_reg1     (dp_rt_inst1_src0_reg                ),
+  .legacy_src0_reg2     (dp_rt_inst2_src0_reg                ),
+  .legacy_src0_reg3     (dp_rt_inst3_src0_reg                ),
+  .legacy_src1_reg0     (dp_rt_inst0_src1_reg                ),
+  .legacy_src1_reg1     (dp_rt_inst1_src1_reg                ),
+  .legacy_src1_reg2     (dp_rt_inst2_src1_reg                ),
+  .legacy_src1_reg3     (dp_rt_inst3_src1_reg                ),
+  .legacy_dst_reg0      (dp_rt_inst0_dst_reg                 ),
+  .legacy_dst_reg1      (dp_rt_inst1_dst_reg                 ),
+  .legacy_dst_reg2      (dp_rt_inst2_dst_reg                 ),
+  .legacy_dst_reg3      (dp_rt_inst3_dst_reg                 ),
   .error_count          (uisa_mon_error_count                ),
-  .total_valid_count    (uisa_mon_total_valid                )
+  .total_valid_count    (uisa_mon_total_valid                ),
+  .divergence_count     (uisa_mon_divergence                 )
 );
 
 wire _uisa_shadow_unused_ok = &{1'b0, uisa_mon_error_count, uisa_mon_total_valid,
+                                uisa_mon_divergence,
                                 uisa_shadow_vld, uisa_shadow_luop0, uisa_shadow_luop1,
                                 uisa_shadow_luop2, uisa_shadow_luop3,
                                 uisa_shadow_macro0, uisa_shadow_macro1,
                                 uisa_shadow_macro2, uisa_shadow_macro3};
+`endif
+
+`ifdef UISA_P2
+//==========================================================
+//  Pass 2a B1 pipe2 exec payload projection (ID->IR source)
+//  UISA_P2 implies UISA_SHADOW; slice the Pass-1 packer's
+//  registered logical_uop buses to the 57-bit UISA_P2X view.
+//  Pure field-name reorder-concat: P2X = {imm,attr,func,oc}.
+//  See core/rtl/INTEGRATION2-CONTRACT.md §1/§3.
+//==========================================================
+assign uisa_p2_ir0 = {uisa_shadow_luop0[`UISA_LUOP_IMM],
+                      uisa_shadow_luop0[`UISA_LUOP_ATTRIBUTES],
+                      uisa_shadow_luop0[`UISA_LUOP_FUNCTION_ID],
+                      uisa_shadow_luop0[`UISA_LUOP_OP_CLASS]};
+assign uisa_p2_ir1 = {uisa_shadow_luop1[`UISA_LUOP_IMM],
+                      uisa_shadow_luop1[`UISA_LUOP_ATTRIBUTES],
+                      uisa_shadow_luop1[`UISA_LUOP_FUNCTION_ID],
+                      uisa_shadow_luop1[`UISA_LUOP_OP_CLASS]};
+assign uisa_p2_ir2 = {uisa_shadow_luop2[`UISA_LUOP_IMM],
+                      uisa_shadow_luop2[`UISA_LUOP_ATTRIBUTES],
+                      uisa_shadow_luop2[`UISA_LUOP_FUNCTION_ID],
+                      uisa_shadow_luop2[`UISA_LUOP_OP_CLASS]};
+assign uisa_p2_ir3 = {uisa_shadow_luop3[`UISA_LUOP_IMM],
+                      uisa_shadow_luop3[`UISA_LUOP_ATTRIBUTES],
+                      uisa_shadow_luop3[`UISA_LUOP_FUNCTION_ID],
+                      uisa_shadow_luop3[`UISA_LUOP_OP_CLASS]};
 `endif
 
 // &ModuleEnd; @269

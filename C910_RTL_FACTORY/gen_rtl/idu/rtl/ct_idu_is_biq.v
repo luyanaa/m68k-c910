@@ -75,6 +75,12 @@ module ct_idu_is_biq(
   vfpu_idu_ex1_pipe6_mfvr_inst_vld_dupx,
   vfpu_idu_ex1_pipe6_preg_dupx,
   vfpu_idu_ex1_pipe7_mfvr_inst_vld_dupx,
+`ifdef UISA_P2
+  dp_biq_bypass_p2x,
+  dp_biq_create0_p2x,
+  dp_biq_create1_p2x,
+  biq_dp_issue_read_p2x,
+`endif
   vfpu_idu_ex1_pipe7_preg_dupx
 );
 
@@ -98,6 +104,11 @@ input           ctrl_xx_rf_pipe1_preg_lch_vld_dupx;
 input   [81:0]  dp_biq_bypass_data;                     
 input   [81:0]  dp_biq_create0_data;                    
 input   [81:0]  dp_biq_create1_data;                    
+`ifdef UISA_P2
+input   [56 :0]  dp_biq_bypass_p2x;                      
+input   [56 :0]  dp_biq_create0_p2x;                     
+input   [56 :0]  dp_biq_create1_p2x;                     
+`endif
 input           dp_biq_create_src0_rdy_for_bypass;      
 input           dp_biq_create_src1_rdy_for_bypass;      
 input   [11:0]  dp_biq_rf_lch_entry;                    
@@ -137,6 +148,9 @@ output          biq_ctrl_full_updt;
 output          biq_ctrl_full_updt_clk_en;              
 output  [11:0]  biq_dp_issue_entry;                     
 output  [81:0]  biq_dp_issue_read_data;                 
+`ifdef UISA_P2
+output  [56 :0]  biq_dp_issue_read_p2x;                  
+`endif
 output  [3 :0]  biq_top_biq_entry_cnt;                  
 output          biq_xx_gateclk_issue_en;                
 output          biq_xx_issue_en;                        
@@ -182,6 +196,46 @@ reg     [3 :0]  biq_entry_cnt;
 reg     [11:0]  biq_entry_create0_in;                   
 reg     [11:0]  biq_entry_create1_in;                   
 reg     [81:0]  biq_entry_read_data;                    
+`ifdef UISA_P2
+reg     [56 :0]  biq_entry0_create_p2x;                 
+reg     [56 :0]  biq_entry1_create_p2x;                 
+reg     [56 :0]  biq_entry2_create_p2x;                 
+reg     [56 :0]  biq_entry3_create_p2x;                 
+reg     [56 :0]  biq_entry4_create_p2x;                 
+reg     [56 :0]  biq_entry5_create_p2x;                 
+reg     [56 :0]  biq_entry6_create_p2x;                 
+reg     [56 :0]  biq_entry7_create_p2x;                 
+reg     [56 :0]  biq_entry8_create_p2x;                 
+reg     [56 :0]  biq_entry9_create_p2x;                 
+reg     [56 :0]  biq_entry10_create_p2x;                
+reg     [56 :0]  biq_entry11_create_p2x;                
+reg     [56 :0]  biq_entry_read_p2x;                    
+wire    [56 :0]  biq_entry0_read_p2x;                   
+wire    [56 :0]  biq_entry1_read_p2x;                   
+wire    [56 :0]  biq_entry2_read_p2x;                   
+wire    [56 :0]  biq_entry3_read_p2x;                   
+wire    [56 :0]  biq_entry4_read_p2x;                   
+wire    [56 :0]  biq_entry5_read_p2x;                   
+wire    [56 :0]  biq_entry6_read_p2x;                   
+wire    [56 :0]  biq_entry7_read_p2x;                   
+wire    [56 :0]  biq_entry8_read_p2x;                   
+wire    [56 :0]  biq_entry9_read_p2x;                   
+wire    [56 :0]  biq_entry10_read_p2x;                  
+wire    [56 :0]  biq_entry11_read_p2x;                  
+reg     [56 :0]  uisa_p2_issue_exp;                     
+wire             uisa_p2pair_issue_clr;                 
+wire             uisa_p2pair_issue_bad;                 
+reg     [31 :0]  uisa_p2pair_issue_err;                 
+wire             uisa_p2pair_bypass_clr;                
+wire             uisa_p2pair_bypass_bad;                
+reg     [31 :0]  uisa_p2pair_bypass_err;                
+reg     [11 :0]  uisa_p2_entry_replay_seen;             
+wire    [11 :0]  uisa_p2_replay_ev;                     
+wire             uisa_p2pair_replay_clr;                
+wire             uisa_p2pair_replay_hit;                
+reg     [31 :0]  uisa_p2pair_replay_count;              
+reg     [31 :0]  uisa_p2pair_replay_err;                
+`endif
 
 // &Wires; @30
 wire    [11:0]  biq_aiq_create0_entry;                  
@@ -1088,6 +1142,121 @@ begin
 // &CombEnd; @522
 end
 
+`ifdef UISA_P2
+//----------------------------------------------------------
+//  Pass 2a B1: 12 entry create payload selectors mirroring the
+//  legacy create_data mux (same biq_entry_create_sel per entry)
+//----------------------------------------------------------
+always @( biq_entry_create_sel[0]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[0])
+    biq_entry0_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry0_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+always @( biq_entry_create_sel[1]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[1])
+    biq_entry1_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry1_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+always @( biq_entry_create_sel[2]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[2])
+    biq_entry2_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry2_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+always @( biq_entry_create_sel[3]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[3])
+    biq_entry3_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry3_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+always @( biq_entry_create_sel[4]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[4])
+    biq_entry4_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry4_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+always @( biq_entry_create_sel[5]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[5])
+    biq_entry5_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry5_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+always @( biq_entry_create_sel[6]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[6])
+    biq_entry6_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry6_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+always @( biq_entry_create_sel[7]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[7])
+    biq_entry7_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry7_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+always @( biq_entry_create_sel[8]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[8])
+    biq_entry8_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry8_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+always @( biq_entry_create_sel[9]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[9])
+    biq_entry9_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry9_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+always @( biq_entry_create_sel[10]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[10])
+    biq_entry10_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry10_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+always @( biq_entry_create_sel[11]
+       or dp_biq_create1_p2x[56:0]
+       or dp_biq_create0_p2x[56:0])
+begin
+  if(!biq_entry_create_sel[11])
+    biq_entry11_create_p2x[56:0] = dp_biq_create0_p2x[56:0];
+  else
+    biq_entry11_create_p2x[56:0] = dp_biq_create1_p2x[56:0];
+end
+`endif
+
 //==========================================================
 //             Branch Issue Queue Issue Control
 //==========================================================
@@ -1263,6 +1432,188 @@ assign biq_dp_issue_read_data[BIQ_WIDTH-1:0] =
          ? dp_biq_bypass_data[BIQ_WIDTH-1:0]
          : biq_entry_read_data[BIQ_WIDTH-1:0];
 
+`ifdef UISA_P2
+//----------------------------------------------------------
+//  Pass 2a B1: sibling 57-bit issue read mux + empty-queue
+//  create->issue bypass payload (same biq_entry_issue_en /
+//  biq_create_bypass_empty select as legacy)
+//----------------------------------------------------------
+always @( biq_entry0_read_p2x[56:0]
+       or biq_entry1_read_p2x[56:0]
+       or biq_entry2_read_p2x[56:0]
+       or biq_entry3_read_p2x[56:0]
+       or biq_entry4_read_p2x[56:0]
+       or biq_entry5_read_p2x[56:0]
+       or biq_entry6_read_p2x[56:0]
+       or biq_entry7_read_p2x[56:0]
+       or biq_entry8_read_p2x[56:0]
+       or biq_entry9_read_p2x[56:0]
+       or biq_entry10_read_p2x[56:0]
+       or biq_entry11_read_p2x[56:0]
+       or biq_entry_issue_en[11:0])
+begin
+  case (biq_entry_issue_en[11:0])
+    12'h001: biq_entry_read_p2x[56:0] = biq_entry0_read_p2x[56:0];
+    12'h002: biq_entry_read_p2x[56:0] = biq_entry1_read_p2x[56:0];
+    12'h004: biq_entry_read_p2x[56:0] = biq_entry2_read_p2x[56:0];
+    12'h008: biq_entry_read_p2x[56:0] = biq_entry3_read_p2x[56:0];
+    12'h010: biq_entry_read_p2x[56:0] = biq_entry4_read_p2x[56:0];
+    12'h020: biq_entry_read_p2x[56:0] = biq_entry5_read_p2x[56:0];
+    12'h040: biq_entry_read_p2x[56:0] = biq_entry6_read_p2x[56:0];
+    12'h080: biq_entry_read_p2x[56:0] = biq_entry7_read_p2x[56:0];
+    12'h100: biq_entry_read_p2x[56:0] = biq_entry8_read_p2x[56:0];
+    12'h200: biq_entry_read_p2x[56:0] = biq_entry9_read_p2x[56:0];
+    12'h400: biq_entry_read_p2x[56:0] = biq_entry10_read_p2x[56:0];
+    12'h800: biq_entry_read_p2x[56:0] = biq_entry11_read_p2x[56:0];
+    default: biq_entry_read_p2x[56:0] = {57{1'bx}};
+  endcase
+end
+
+assign biq_dp_issue_read_p2x[56:0] =
+         (biq_create_bypass_empty)
+         ? dp_biq_bypass_p2x[56:0]
+         : biq_entry_read_p2x[56:0];
+
+//----------------------------------------------------------
+//  U2 pairing assertion: site=issue
+//  issue payload == entry selected by biq_entry_issue_en
+//  (or bypass payload when biq_create_bypass_empty)
+//----------------------------------------------------------
+always @( biq_entry0_read_p2x[56:0]
+       or biq_entry1_read_p2x[56:0]
+       or biq_entry2_read_p2x[56:0]
+       or biq_entry3_read_p2x[56:0]
+       or biq_entry4_read_p2x[56:0]
+       or biq_entry5_read_p2x[56:0]
+       or biq_entry6_read_p2x[56:0]
+       or biq_entry7_read_p2x[56:0]
+       or biq_entry8_read_p2x[56:0]
+       or biq_entry9_read_p2x[56:0]
+       or biq_entry10_read_p2x[56:0]
+       or biq_entry11_read_p2x[56:0]
+       or biq_entry_issue_en[11:0])
+begin
+  case (biq_entry_issue_en[11:0])
+    12'h001: uisa_p2_issue_exp[56:0] = biq_entry0_read_p2x[56:0];
+    12'h002: uisa_p2_issue_exp[56:0] = biq_entry1_read_p2x[56:0];
+    12'h004: uisa_p2_issue_exp[56:0] = biq_entry2_read_p2x[56:0];
+    12'h008: uisa_p2_issue_exp[56:0] = biq_entry3_read_p2x[56:0];
+    12'h010: uisa_p2_issue_exp[56:0] = biq_entry4_read_p2x[56:0];
+    12'h020: uisa_p2_issue_exp[56:0] = biq_entry5_read_p2x[56:0];
+    12'h040: uisa_p2_issue_exp[56:0] = biq_entry6_read_p2x[56:0];
+    12'h080: uisa_p2_issue_exp[56:0] = biq_entry7_read_p2x[56:0];
+    12'h100: uisa_p2_issue_exp[56:0] = biq_entry8_read_p2x[56:0];
+    12'h200: uisa_p2_issue_exp[56:0] = biq_entry9_read_p2x[56:0];
+    12'h400: uisa_p2_issue_exp[56:0] = biq_entry10_read_p2x[56:0];
+    12'h800: uisa_p2_issue_exp[56:0] = biq_entry11_read_p2x[56:0];
+    default: uisa_p2_issue_exp[56:0] = {57{1'bx}};
+  endcase
+end
+
+assign uisa_p2pair_issue_clr = rtu_idu_flush_fe || rtu_idu_flush_is;
+assign uisa_p2pair_issue_bad = !uisa_p2pair_issue_clr && biq_xx_issue_en
+        && (biq_dp_issue_read_p2x[56:0] !=
+            (biq_create_bypass_empty ? dp_biq_bypass_p2x[56:0]
+                                     : uisa_p2_issue_exp[56:0]));
+
+always @(posedge forever_cpuclk or negedge cpurst_b)
+begin
+  if(!cpurst_b)
+    uisa_p2pair_issue_err[31:0] <= 32'b0;
+  else if(uisa_p2pair_issue_bad) begin
+    uisa_p2pair_issue_err[31:0] <= uisa_p2pair_issue_err[31:0] + 32'b1;
+    if(uisa_p2pair_issue_err[31:0] < 32'd64)
+      $display("UISA_P2PAIR VIOLATION site=issue errors=%0d sel=%h",
+               uisa_p2pair_issue_err[31:0], biq_entry_issue_en[11:0]);
+  end
+  else
+    uisa_p2pair_issue_err[31:0] <= uisa_p2pair_issue_err[31:0];
+end
+
+//----------------------------------------------------------
+//  U2 pairing assertion: site=bypass
+//  bypass payload == create0 payload when bypass is active
+//----------------------------------------------------------
+assign uisa_p2pair_bypass_clr = rtu_idu_flush_fe || rtu_idu_flush_is;
+assign uisa_p2pair_bypass_bad = !uisa_p2pair_bypass_clr && biq_bypass_en
+        && (dp_biq_bypass_p2x[56:0] != dp_biq_create0_p2x[56:0]);
+
+always @(posedge forever_cpuclk or negedge cpurst_b)
+begin
+  if(!cpurst_b)
+    uisa_p2pair_bypass_err[31:0] <= 32'b0;
+  else if(uisa_p2pair_bypass_bad) begin
+    uisa_p2pair_bypass_err[31:0] <= uisa_p2pair_bypass_err[31:0] + 32'b1;
+    if(uisa_p2pair_bypass_err[31:0] < 32'd64)
+      $display("UISA_P2PAIR VIOLATION site=bypass errors=%0d bypass=%h create0=%h",
+               uisa_p2pair_bypass_err[31:0], dp_biq_bypass_p2x[56:0],
+               dp_biq_create0_p2x[56:0]);
+  end
+  else
+    uisa_p2pair_bypass_err[31:0] <= uisa_p2pair_bypass_err[31:0];
+end
+
+//----------------------------------------------------------
+//  U2 replay evidence: site=replay
+//  Proxy: per-entry sticky bit set when the entry is observed
+//  frozen (vld && !vld_with_frz) or launch-fail-cleared
+//  (frz_clr), cleared on create/flush or when counted at issue.
+//  count increments on each pipe2 entry issue whose entry had
+//  previously been frozen/failed.  No independent protocol
+//  violation is derivable from this proxy alone -> errors=0.
+//----------------------------------------------------------
+assign uisa_p2_replay_ev[11:0] = {
+  (biq_entry11_frz_clr || (biq_entry11_vld && !biq_entry11_vld_with_frz)),
+  (biq_entry10_frz_clr || (biq_entry10_vld && !biq_entry10_vld_with_frz)),
+  (biq_entry9_frz_clr  || (biq_entry9_vld  && !biq_entry9_vld_with_frz )),
+  (biq_entry8_frz_clr  || (biq_entry8_vld  && !biq_entry8_vld_with_frz )),
+  (biq_entry7_frz_clr  || (biq_entry7_vld  && !biq_entry7_vld_with_frz )),
+  (biq_entry6_frz_clr  || (biq_entry6_vld  && !biq_entry6_vld_with_frz )),
+  (biq_entry5_frz_clr  || (biq_entry5_vld  && !biq_entry5_vld_with_frz )),
+  (biq_entry4_frz_clr  || (biq_entry4_vld  && !biq_entry4_vld_with_frz )),
+  (biq_entry3_frz_clr  || (biq_entry3_vld  && !biq_entry3_vld_with_frz )),
+  (biq_entry2_frz_clr  || (biq_entry2_vld  && !biq_entry2_vld_with_frz )),
+  (biq_entry1_frz_clr  || (biq_entry1_vld  && !biq_entry1_vld_with_frz )),
+  (biq_entry0_frz_clr  || (biq_entry0_vld  && !biq_entry0_vld_with_frz ))
+};
+assign uisa_p2pair_replay_clr = rtu_idu_flush_fe || rtu_idu_flush_is;
+assign uisa_p2pair_replay_hit = !uisa_p2pair_replay_clr && biq_xx_issue_en
+        && (|(biq_entry_issue_en[11:0] & uisa_p2_entry_replay_seen[11:0]));
+
+always @(posedge forever_cpuclk or negedge cpurst_b)
+begin
+  if(!cpurst_b) begin
+    uisa_p2_entry_replay_seen[11:0] <= 12'b0;
+    uisa_p2pair_replay_count[31:0]  <= 32'b0;
+    uisa_p2pair_replay_err[31:0]    <= 32'b0;
+  end
+  else begin
+    if(uisa_p2pair_replay_clr)
+      uisa_p2_entry_replay_seen[11:0] <= 12'b0;
+    else
+      uisa_p2_entry_replay_seen[11:0] <=
+        ( (uisa_p2_entry_replay_seen[11:0]
+           & ~biq_entry_create_en[11:0]
+           & ~(biq_entry_issue_en[11:0] & uisa_p2_entry_replay_seen[11:0]))
+        | (uisa_p2_replay_ev[11:0]
+           & ~biq_entry_create_en[11:0]
+           & ~biq_entry_issue_en[11:0]) );
+    if(uisa_p2pair_replay_hit)
+      uisa_p2pair_replay_count[31:0] <= uisa_p2pair_replay_count[31:0] + 32'b1;
+    else
+      uisa_p2pair_replay_count[31:0] <= uisa_p2pair_replay_count[31:0];
+    uisa_p2pair_replay_err[31:0] <= uisa_p2pair_replay_err[31:0];
+  end
+end
+
+final begin
+  $display("UISA_P2PAIR FINAL site=issue errors=%0d", uisa_p2pair_issue_err[31:0]);
+  $display("UISA_P2PAIR FINAL site=bypass errors=%0d", uisa_p2pair_bypass_err[31:0]);
+  $display("UISA_P2PAIR FINAL site=replay count=%0d errors=%0d",
+           uisa_p2pair_replay_count[31:0], uisa_p2pair_replay_err[31:0]);
+end
+`endif
+
 //==========================================================
 //            Branch Issue Queue Launch Control
 //==========================================================
@@ -1373,6 +1724,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry0 (
   .x_alu1_reg_fwd_vld                      (biq_entry0_alu1_reg_fwd_vld            ),
   .x_create_agevec                         (biq_entry0_create_agevec               ),
   .x_create_data                           (biq_entry0_create_data                 ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry0_create_p2x                  ),
+`endif
   .x_create_dp_en                          (biq_entry0_create_dp_en                ),
   .x_create_en                             (biq_entry0_create_en                   ),
   .x_create_frz                            (biq_entry0_create_frz                  ),
@@ -1382,6 +1736,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry0 (
   .x_pop_cur_entry                         (biq_entry0_pop_cur_entry               ),
   .x_pop_other_entry                       (biq_entry0_pop_other_entry             ),
   .x_rdy                                   (biq_entry0_rdy                         ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry0_read_p2x                    ),
+`endif
   .x_read_data                             (biq_entry0_read_data                   ),
   .x_vld                                   (biq_entry0_vld                         ),
   .x_vld_with_frz                          (biq_entry0_vld_with_frz                )
@@ -1428,6 +1785,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry1 (
   .x_alu1_reg_fwd_vld                      (biq_entry1_alu1_reg_fwd_vld            ),
   .x_create_agevec                         (biq_entry1_create_agevec               ),
   .x_create_data                           (biq_entry1_create_data                 ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry1_create_p2x                  ),
+`endif
   .x_create_dp_en                          (biq_entry1_create_dp_en                ),
   .x_create_en                             (biq_entry1_create_en                   ),
   .x_create_frz                            (biq_entry1_create_frz                  ),
@@ -1437,6 +1797,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry1 (
   .x_pop_cur_entry                         (biq_entry1_pop_cur_entry               ),
   .x_pop_other_entry                       (biq_entry1_pop_other_entry             ),
   .x_rdy                                   (biq_entry1_rdy                         ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry1_read_p2x                    ),
+`endif
   .x_read_data                             (biq_entry1_read_data                   ),
   .x_vld                                   (biq_entry1_vld                         ),
   .x_vld_with_frz                          (biq_entry1_vld_with_frz                )
@@ -1483,6 +1846,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry2 (
   .x_alu1_reg_fwd_vld                      (biq_entry2_alu1_reg_fwd_vld            ),
   .x_create_agevec                         (biq_entry2_create_agevec               ),
   .x_create_data                           (biq_entry2_create_data                 ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry2_create_p2x                  ),
+`endif
   .x_create_dp_en                          (biq_entry2_create_dp_en                ),
   .x_create_en                             (biq_entry2_create_en                   ),
   .x_create_frz                            (biq_entry2_create_frz                  ),
@@ -1492,6 +1858,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry2 (
   .x_pop_cur_entry                         (biq_entry2_pop_cur_entry               ),
   .x_pop_other_entry                       (biq_entry2_pop_other_entry             ),
   .x_rdy                                   (biq_entry2_rdy                         ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry2_read_p2x                    ),
+`endif
   .x_read_data                             (biq_entry2_read_data                   ),
   .x_vld                                   (biq_entry2_vld                         ),
   .x_vld_with_frz                          (biq_entry2_vld_with_frz                )
@@ -1538,6 +1907,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry3 (
   .x_alu1_reg_fwd_vld                      (biq_entry3_alu1_reg_fwd_vld            ),
   .x_create_agevec                         (biq_entry3_create_agevec               ),
   .x_create_data                           (biq_entry3_create_data                 ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry3_create_p2x                  ),
+`endif
   .x_create_dp_en                          (biq_entry3_create_dp_en                ),
   .x_create_en                             (biq_entry3_create_en                   ),
   .x_create_frz                            (biq_entry3_create_frz                  ),
@@ -1547,6 +1919,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry3 (
   .x_pop_cur_entry                         (biq_entry3_pop_cur_entry               ),
   .x_pop_other_entry                       (biq_entry3_pop_other_entry             ),
   .x_rdy                                   (biq_entry3_rdy                         ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry3_read_p2x                    ),
+`endif
   .x_read_data                             (biq_entry3_read_data                   ),
   .x_vld                                   (biq_entry3_vld                         ),
   .x_vld_with_frz                          (biq_entry3_vld_with_frz                )
@@ -1593,6 +1968,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry4 (
   .x_alu1_reg_fwd_vld                      (biq_entry4_alu1_reg_fwd_vld            ),
   .x_create_agevec                         (biq_entry4_create_agevec               ),
   .x_create_data                           (biq_entry4_create_data                 ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry4_create_p2x                  ),
+`endif
   .x_create_dp_en                          (biq_entry4_create_dp_en                ),
   .x_create_en                             (biq_entry4_create_en                   ),
   .x_create_frz                            (biq_entry4_create_frz                  ),
@@ -1602,6 +1980,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry4 (
   .x_pop_cur_entry                         (biq_entry4_pop_cur_entry               ),
   .x_pop_other_entry                       (biq_entry4_pop_other_entry             ),
   .x_rdy                                   (biq_entry4_rdy                         ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry4_read_p2x                    ),
+`endif
   .x_read_data                             (biq_entry4_read_data                   ),
   .x_vld                                   (biq_entry4_vld                         ),
   .x_vld_with_frz                          (biq_entry4_vld_with_frz                )
@@ -1648,6 +2029,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry5 (
   .x_alu1_reg_fwd_vld                      (biq_entry5_alu1_reg_fwd_vld            ),
   .x_create_agevec                         (biq_entry5_create_agevec               ),
   .x_create_data                           (biq_entry5_create_data                 ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry5_create_p2x                  ),
+`endif
   .x_create_dp_en                          (biq_entry5_create_dp_en                ),
   .x_create_en                             (biq_entry5_create_en                   ),
   .x_create_frz                            (biq_entry5_create_frz                  ),
@@ -1657,6 +2041,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry5 (
   .x_pop_cur_entry                         (biq_entry5_pop_cur_entry               ),
   .x_pop_other_entry                       (biq_entry5_pop_other_entry             ),
   .x_rdy                                   (biq_entry5_rdy                         ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry5_read_p2x                    ),
+`endif
   .x_read_data                             (biq_entry5_read_data                   ),
   .x_vld                                   (biq_entry5_vld                         ),
   .x_vld_with_frz                          (biq_entry5_vld_with_frz                )
@@ -1703,6 +2090,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry6 (
   .x_alu1_reg_fwd_vld                      (biq_entry6_alu1_reg_fwd_vld            ),
   .x_create_agevec                         (biq_entry6_create_agevec               ),
   .x_create_data                           (biq_entry6_create_data                 ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry6_create_p2x                  ),
+`endif
   .x_create_dp_en                          (biq_entry6_create_dp_en                ),
   .x_create_en                             (biq_entry6_create_en                   ),
   .x_create_frz                            (biq_entry6_create_frz                  ),
@@ -1712,6 +2102,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry6 (
   .x_pop_cur_entry                         (biq_entry6_pop_cur_entry               ),
   .x_pop_other_entry                       (biq_entry6_pop_other_entry             ),
   .x_rdy                                   (biq_entry6_rdy                         ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry6_read_p2x                    ),
+`endif
   .x_read_data                             (biq_entry6_read_data                   ),
   .x_vld                                   (biq_entry6_vld                         ),
   .x_vld_with_frz                          (biq_entry6_vld_with_frz                )
@@ -1758,6 +2151,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry7 (
   .x_alu1_reg_fwd_vld                      (biq_entry7_alu1_reg_fwd_vld            ),
   .x_create_agevec                         (biq_entry7_create_agevec               ),
   .x_create_data                           (biq_entry7_create_data                 ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry7_create_p2x                  ),
+`endif
   .x_create_dp_en                          (biq_entry7_create_dp_en                ),
   .x_create_en                             (biq_entry7_create_en                   ),
   .x_create_frz                            (biq_entry7_create_frz                  ),
@@ -1767,6 +2163,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry7 (
   .x_pop_cur_entry                         (biq_entry7_pop_cur_entry               ),
   .x_pop_other_entry                       (biq_entry7_pop_other_entry             ),
   .x_rdy                                   (biq_entry7_rdy                         ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry7_read_p2x                    ),
+`endif
   .x_read_data                             (biq_entry7_read_data                   ),
   .x_vld                                   (biq_entry7_vld                         ),
   .x_vld_with_frz                          (biq_entry7_vld_with_frz                )
@@ -1813,6 +2212,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry8 (
   .x_alu1_reg_fwd_vld                      (biq_entry8_alu1_reg_fwd_vld            ),
   .x_create_agevec                         (biq_entry8_create_agevec               ),
   .x_create_data                           (biq_entry8_create_data                 ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry8_create_p2x                  ),
+`endif
   .x_create_dp_en                          (biq_entry8_create_dp_en                ),
   .x_create_en                             (biq_entry8_create_en                   ),
   .x_create_frz                            (biq_entry8_create_frz                  ),
@@ -1822,6 +2224,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry8 (
   .x_pop_cur_entry                         (biq_entry8_pop_cur_entry               ),
   .x_pop_other_entry                       (biq_entry8_pop_other_entry             ),
   .x_rdy                                   (biq_entry8_rdy                         ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry8_read_p2x                    ),
+`endif
   .x_read_data                             (biq_entry8_read_data                   ),
   .x_vld                                   (biq_entry8_vld                         ),
   .x_vld_with_frz                          (biq_entry8_vld_with_frz                )
@@ -1868,6 +2273,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry9 (
   .x_alu1_reg_fwd_vld                      (biq_entry9_alu1_reg_fwd_vld            ),
   .x_create_agevec                         (biq_entry9_create_agevec               ),
   .x_create_data                           (biq_entry9_create_data                 ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry9_create_p2x                  ),
+`endif
   .x_create_dp_en                          (biq_entry9_create_dp_en                ),
   .x_create_en                             (biq_entry9_create_en                   ),
   .x_create_frz                            (biq_entry9_create_frz                  ),
@@ -1877,6 +2285,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry9 (
   .x_pop_cur_entry                         (biq_entry9_pop_cur_entry               ),
   .x_pop_other_entry                       (biq_entry9_pop_other_entry             ),
   .x_rdy                                   (biq_entry9_rdy                         ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry9_read_p2x                    ),
+`endif
   .x_read_data                             (biq_entry9_read_data                   ),
   .x_vld                                   (biq_entry9_vld                         ),
   .x_vld_with_frz                          (biq_entry9_vld_with_frz                )
@@ -1923,6 +2334,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry10 (
   .x_alu1_reg_fwd_vld                      (biq_entry10_alu1_reg_fwd_vld           ),
   .x_create_agevec                         (biq_entry10_create_agevec              ),
   .x_create_data                           (biq_entry10_create_data                ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry10_create_p2x                 ),
+`endif
   .x_create_dp_en                          (biq_entry10_create_dp_en               ),
   .x_create_en                             (biq_entry10_create_en                  ),
   .x_create_frz                            (biq_entry10_create_frz                 ),
@@ -1932,6 +2346,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry10 (
   .x_pop_cur_entry                         (biq_entry10_pop_cur_entry              ),
   .x_pop_other_entry                       (biq_entry10_pop_other_entry            ),
   .x_rdy                                   (biq_entry10_rdy                        ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry10_read_p2x                   ),
+`endif
   .x_read_data                             (biq_entry10_read_data                  ),
   .x_vld                                   (biq_entry10_vld                        ),
   .x_vld_with_frz                          (biq_entry10_vld_with_frz               )
@@ -1978,6 +2395,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry11 (
   .x_alu1_reg_fwd_vld                      (biq_entry11_alu1_reg_fwd_vld           ),
   .x_create_agevec                         (biq_entry11_create_agevec              ),
   .x_create_data                           (biq_entry11_create_data                ),
+`ifdef UISA_P2
+  .x_create_p2x                            (biq_entry11_create_p2x                 ),
+`endif
   .x_create_dp_en                          (biq_entry11_create_dp_en               ),
   .x_create_en                             (biq_entry11_create_en                  ),
   .x_create_frz                            (biq_entry11_create_frz                 ),
@@ -1987,6 +2407,9 @@ ct_idu_is_biq_entry  x_ct_idu_is_biq_entry11 (
   .x_pop_cur_entry                         (biq_entry11_pop_cur_entry              ),
   .x_pop_other_entry                       (biq_entry11_pop_other_entry            ),
   .x_rdy                                   (biq_entry11_rdy                        ),
+`ifdef UISA_P2
+  .x_read_p2x                              (biq_entry11_read_p2x                   ),
+`endif
   .x_read_data                             (biq_entry11_read_data                  ),
   .x_vld                                   (biq_entry11_vld                        ),
   .x_vld_with_frz                          (biq_entry11_vld_with_frz               )

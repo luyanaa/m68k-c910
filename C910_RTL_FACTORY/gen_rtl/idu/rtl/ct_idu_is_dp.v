@@ -346,6 +346,15 @@ module ct_idu_is_dp(
   vfpu_idu_ex5_pipe7_wb_vreg_vld_dupx,
   viq0_viq_create0_entry,
   viq0_viq_create1_entry,
+`ifdef UISA_P2
+  dp_ir_inst0_p2x,
+  dp_ir_inst1_p2x,
+  dp_ir_inst2_p2x,
+  dp_ir_inst3_p2x,
+  dp_biq_bypass_p2x,
+  dp_biq_create0_p2x,
+  dp_biq_create1_p2x,
+`endif
   viq1_viq_create0_entry,
   viq1_viq_create1_entry
 );
@@ -449,6 +458,12 @@ input   [270:0]  dp_ir_inst1_data;
 input   [3  :0]  dp_ir_inst23_src_match;                 
 input   [270:0]  dp_ir_inst2_data;                       
 input   [270:0]  dp_ir_inst3_data;                       
+`ifdef UISA_P2
+input   [56 :0]  dp_ir_inst0_p2x;                        
+input   [56 :0]  dp_ir_inst1_p2x;                        
+input   [56 :0]  dp_ir_inst2_p2x;                        
+input   [56 :0]  dp_ir_inst3_p2x;                        
+`endif
 input   [6  :0]  dp_xx_rf_pipe0_dst_preg_dupx;           
 input   [6  :0]  dp_xx_rf_pipe1_dst_preg_dupx;           
 input   [6  :0]  dp_xx_rf_pipe6_dst_vreg_dupx;           
@@ -557,6 +572,11 @@ output           dp_aiq_sdiq_create1_src_sel;
 output  [81 :0]  dp_biq_bypass_data;                     
 output  [81 :0]  dp_biq_create0_data;                    
 output  [81 :0]  dp_biq_create1_data;                    
+`ifdef UISA_P2
+output  [56 :0]  dp_biq_bypass_p2x;                      
+output  [56 :0]  dp_biq_create0_p2x;                     
+output  [56 :0]  dp_biq_create1_p2x;                     
+`endif
 output           dp_biq_create_src0_rdy_for_bypass;      
 output           dp_biq_create_src1_rdy_for_bypass;      
 output  [12 :0]  dp_ctrl_is_dis_inst2_ctrl_info;         
@@ -741,6 +761,23 @@ reg     [4  :0]  is_biq_create0_pid;
 reg     [270:0]  is_biq_create1_data;                    
 reg     [6  :0]  is_biq_create1_iid;                     
 reg     [4  :0]  is_biq_create1_pid;                     
+`ifdef UISA_P2
+reg     [56 :0]  is_biq_create0_p2x;                     
+reg     [56 :0]  is_biq_create1_p2x;                     
+reg     [56 :0]  is_inst0_create_p2x;                    
+reg     [56 :0]  is_inst1_create_p2x;                    
+reg     [56 :0]  is_inst2_create_p2x;                    
+reg     [56 :0]  is_inst3_create_p2x;                    
+wire    [56 :0]  is_inst0_read_p2x;                      
+wire    [56 :0]  is_inst1_read_p2x;                      
+wire    [56 :0]  is_inst2_read_p2x;                      
+wire    [56 :0]  is_inst3_read_p2x;                      
+wire    [56 :0]  uisa_p2_ismux_exp0;                      
+wire    [56 :0]  uisa_p2_ismux_exp1;                      
+wire             uisa_p2_ismux_clr;                       
+wire             uisa_p2_ismux_bad;                       
+reg     [31 :0]  uisa_p2pair_ismux_err;                   
+`endif
 reg     [3  :0]  is_inst01_create_src_match;             
 reg     [3  :0]  is_inst01_src_match;                    
 reg     [3  :0]  is_inst02_create_src_match;             
@@ -1909,6 +1946,56 @@ begin
 // &CombEnd; @572
 end
 
+`ifdef UISA_P2
+// Pass 2a B1: sibling 57-bit payload shift muxes, identical sel to legacy
+always @( dp_ir_inst0_p2x[56:0]
+       or is_inst2_read_p2x[56:0]
+       or ctrl_xx_is_inst0_sel[1:0])
+begin
+  case(ctrl_xx_is_inst0_sel[1:0])
+    2'b01  : is_inst0_create_p2x[56:0] = is_inst2_read_p2x[56:0];
+    2'b10  : is_inst0_create_p2x[56:0] = dp_ir_inst0_p2x[56:0];
+    default: is_inst0_create_p2x[56:0] = {57{1'bx}};
+  endcase
+end
+always @( dp_ir_inst0_p2x[56:0]
+       or ctrl_xx_is_inst_sel[2:0]
+       or dp_ir_inst1_p2x[56:0]
+       or is_inst3_read_p2x[56:0])
+begin
+  case(ctrl_xx_is_inst_sel[2:0])
+    3'b001 : is_inst1_create_p2x[56:0] = is_inst3_read_p2x[56:0];
+    3'b010 : is_inst1_create_p2x[56:0] = dp_ir_inst0_p2x[56:0];
+    3'b100 : is_inst1_create_p2x[56:0] = dp_ir_inst1_p2x[56:0];
+    default: is_inst1_create_p2x[56:0] = {57{1'bx}};
+  endcase
+end
+always @( dp_ir_inst0_p2x[56:0]
+       or ctrl_xx_is_inst_sel[2:0]
+       or dp_ir_inst1_p2x[56:0]
+       or dp_ir_inst2_p2x[56:0])
+begin
+  case(ctrl_xx_is_inst_sel[2:0])
+    3'b001 : is_inst2_create_p2x[56:0] = dp_ir_inst0_p2x[56:0];
+    3'b010 : is_inst2_create_p2x[56:0] = dp_ir_inst1_p2x[56:0];
+    3'b100 : is_inst2_create_p2x[56:0] = dp_ir_inst2_p2x[56:0];
+    default: is_inst2_create_p2x[56:0] = {57{1'bx}};
+  endcase
+end
+always @( ctrl_xx_is_inst_sel[2:0]
+       or dp_ir_inst1_p2x[56:0]
+       or dp_ir_inst2_p2x[56:0]
+       or dp_ir_inst3_p2x[56:0])
+begin
+  case(ctrl_xx_is_inst_sel[2:0])
+    3'b001 : is_inst3_create_p2x[56:0] = dp_ir_inst1_p2x[56:0];
+    3'b010 : is_inst3_create_p2x[56:0] = dp_ir_inst2_p2x[56:0];
+    3'b100 : is_inst3_create_p2x[56:0] = dp_ir_inst3_p2x[56:0];
+    default: is_inst3_create_p2x[56:0] = {57{1'bx}};
+  endcase
+end
+`endif
+
 //----------------------------------------------------------
 //            pipeline entry registers instance
 //----------------------------------------------------------
@@ -1980,6 +2067,10 @@ ct_idu_is_pipe_entry  x_ct_idu_is_dp_inst0 (
   .x_create_dp_en                          (is_inst0_create_dp_en                  ),
   .x_create_gateclk_en                     (is_inst0_create_gateclk_en             ),
   .x_entry_vld                             (is_inst0_entry_vld                     ),
+`ifdef UISA_P2
+  .x_create_p2x                            (is_inst0_create_p2x                    ),
+  .x_read_p2x                              (is_inst0_read_p2x                      ),
+`endif
   .x_read_data                             (is_inst0_read_data                     )
 );
 
@@ -2052,6 +2143,10 @@ ct_idu_is_pipe_entry  x_ct_idu_is_dp_inst1 (
   .x_create_dp_en                          (is_inst1_create_dp_en                  ),
   .x_create_gateclk_en                     (is_inst1_create_gateclk_en             ),
   .x_entry_vld                             (is_inst1_entry_vld                     ),
+`ifdef UISA_P2
+  .x_create_p2x                            (is_inst1_create_p2x                    ),
+  .x_read_p2x                              (is_inst1_read_p2x                      ),
+`endif
   .x_read_data                             (is_inst1_read_data                     )
 );
 
@@ -2124,6 +2219,10 @@ ct_idu_is_pipe_entry  x_ct_idu_is_dp_inst2 (
   .x_create_dp_en                          (is_inst2_create_dp_en                  ),
   .x_create_gateclk_en                     (is_inst2_create_gateclk_en             ),
   .x_entry_vld                             (is_inst2_entry_vld                     ),
+`ifdef UISA_P2
+  .x_create_p2x                            (is_inst2_create_p2x                    ),
+  .x_read_p2x                              (is_inst2_read_p2x                      ),
+`endif
   .x_read_data                             (is_inst2_read_data                     )
 );
 
@@ -2196,6 +2295,10 @@ ct_idu_is_pipe_entry  x_ct_idu_is_dp_inst3 (
   .x_create_dp_en                          (is_inst3_create_dp_en                  ),
   .x_create_gateclk_en                     (is_inst3_create_gateclk_en             ),
   .x_entry_vld                             (is_inst3_entry_vld                     ),
+`ifdef UISA_P2
+  .x_create_p2x                            (is_inst3_create_p2x                    ),
+  .x_read_p2x                              (is_inst3_read_p2x                      ),
+`endif
   .x_read_data                             (is_inst3_read_data                     )
 );
 
@@ -5318,6 +5421,87 @@ begin
   endcase
 // &CombEnd; @3225
 end
+
+`ifdef UISA_P2
+//----------------------------------------------------------
+//  Pass 2a B1: sibling 57-bit payload through the 4->2 BIQ
+//  create selection mux (same ctrl_dp_is_dis_biq_create0/1_sel),
+//  plus create0/create1 gated outputs and bypass payload.
+//----------------------------------------------------------
+always @( is_inst0_read_p2x[56:0]
+       or is_inst1_read_p2x[56:0]
+       or is_inst2_read_p2x[56:0]
+       or is_inst3_read_p2x[56:0]
+       or ctrl_dp_is_dis_biq_create0_sel[1:0])
+begin
+  case(ctrl_dp_is_dis_biq_create0_sel[1:0])
+    2'd0: is_biq_create0_p2x[56:0] = is_inst0_read_p2x[56:0];
+    2'd1: is_biq_create0_p2x[56:0] = is_inst1_read_p2x[56:0];
+    2'd2: is_biq_create0_p2x[56:0] = is_inst2_read_p2x[56:0];
+    2'd3: is_biq_create0_p2x[56:0] = is_inst3_read_p2x[56:0];
+    default: is_biq_create0_p2x[56:0] = {57{1'bx}};
+  endcase
+end
+always @( is_inst0_read_p2x[56:0]
+       or is_inst1_read_p2x[56:0]
+       or is_inst2_read_p2x[56:0]
+       or is_inst3_read_p2x[56:0]
+       or ctrl_dp_is_dis_biq_create1_sel[1:0])
+begin
+  case(ctrl_dp_is_dis_biq_create1_sel[1:0])
+    2'd0: is_biq_create1_p2x[56:0] = is_inst0_read_p2x[56:0];
+    2'd1: is_biq_create1_p2x[56:0] = is_inst1_read_p2x[56:0];
+    2'd2: is_biq_create1_p2x[56:0] = is_inst2_read_p2x[56:0];
+    2'd3: is_biq_create1_p2x[56:0] = is_inst3_read_p2x[56:0];
+    default: is_biq_create1_p2x[56:0] = {57{1'bx}};
+  endcase
+end
+
+assign dp_biq_create0_p2x[56:0] = {57{ctrl_biq_create0_gateclk_en}}
+                                   & is_biq_create0_p2x[56:0];
+assign dp_biq_create1_p2x[56:0] = {57{ctrl_biq_create1_gateclk_en}}
+                                   & is_biq_create1_p2x[56:0];
+assign dp_biq_bypass_p2x[56:0]  = is_biq_create0_p2x[56:0];
+
+//----------------------------------------------------------
+//  U2 pairing assertion: site=is_mux
+//  payload source slot == legacy create0/1 selection slot
+//----------------------------------------------------------
+assign uisa_p2_ismux_exp0[56:0] =
+        (ctrl_dp_is_dis_biq_create0_sel[1:0] == 2'd0) ? is_inst0_read_p2x[56:0] :
+        (ctrl_dp_is_dis_biq_create0_sel[1:0] == 2'd1) ? is_inst1_read_p2x[56:0] :
+        (ctrl_dp_is_dis_biq_create0_sel[1:0] == 2'd2) ? is_inst2_read_p2x[56:0] :
+                                                        is_inst3_read_p2x[56:0];
+assign uisa_p2_ismux_exp1[56:0] =
+        (ctrl_dp_is_dis_biq_create1_sel[1:0] == 2'd0) ? is_inst0_read_p2x[56:0] :
+        (ctrl_dp_is_dis_biq_create1_sel[1:0] == 2'd1) ? is_inst1_read_p2x[56:0] :
+        (ctrl_dp_is_dis_biq_create1_sel[1:0] == 2'd2) ? is_inst2_read_p2x[56:0] :
+                                                        is_inst3_read_p2x[56:0];
+assign uisa_p2_ismux_clr = rtu_idu_flush_fe || rtu_idu_flush_is;
+assign uisa_p2_ismux_bad = !uisa_p2_ismux_clr && (
+        (ctrl_biq_create0_dp_en && (is_biq_create0_p2x[56:0] != uisa_p2_ismux_exp0[56:0]))
+     || (ctrl_biq_create1_dp_en && (is_biq_create1_p2x[56:0] != uisa_p2_ismux_exp1[56:0])));
+
+always @(posedge forever_cpuclk or negedge cpurst_b)
+begin
+  if(!cpurst_b)
+    uisa_p2pair_ismux_err[31:0] <= 32'b0;
+  else if(uisa_p2_ismux_bad) begin
+    uisa_p2pair_ismux_err[31:0] <= uisa_p2pair_ismux_err[31:0] + 32'b1;
+    if(uisa_p2pair_ismux_err[31:0] < 32'd64)
+      $display("UISA_P2PAIR VIOLATION site=is_mux errors=%0d sel0=%0d sel1=%0d",
+               uisa_p2pair_ismux_err[31:0],
+               ctrl_dp_is_dis_biq_create0_sel[1:0],
+               ctrl_dp_is_dis_biq_create1_sel[1:0]);
+  end
+  else
+    uisa_p2pair_ismux_err[31:0] <= uisa_p2pair_ismux_err[31:0];
+end
+
+final begin
+  $display("UISA_P2PAIR FINAL site=is_mux errors=%0d", uisa_p2pair_ismux_err[31:0]);
+end
+`endif
 
 //----------------------------------------------------------
 //                Reorganize for BIQ create

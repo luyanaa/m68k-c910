@@ -15,8 +15,9 @@ c is 0!
 *    simulation finished successfully        *
 **********************************************
 - ../logical/tb/tb_verilator.v:315: Verilog $finish
-UISA_MON FINAL total_valid=3992 error_count=0
-UISA_MON FINAL violations vld=0 dst=0 class=0 len=0 boundary=0 seq=0 macro_rep=0 orphan=0
+UISA_MON FINAL total_valid=3992 error_count=0 divergence=0
+UISA_MON FINAL violations vld=0 dst=0 src0=0 src1=0 src2=0 class=0 len=0 boundary=0 seq=0 macro_rep=0 orphan=0
+UISA_MON FINAL exemptions exc_class_vec=0 exc_class_ill=0 exc_fp_src=0 exc_vec_src=0 map_idx32=0 map_amo_sc_src1=0 map_amo_store_src1=0 map_perf_src2=0 map_x0_explicit=389 map_cmv=657
 UISA_MON FINAL class[0]=2050
 UISA_MON FINAL class[1]=84
 UISA_MON FINAL class[3]=8

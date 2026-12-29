@@ -1,0 +1,13 @@
+UISA_MON first valid observed cycle=0 slot_count=1
+UISA_MON DIVERGENCE kind=vill_exception cycle=0 slot=0 pc=0000 opcode=00000057 shadow_oc=16 legacy_illegal=1
+UNIT cycleA error=0 divergence=1
+UISA_MON VIOLATION kind=operand_src2 cycle=1 slot=0 pc=0000 sh(cl=0 idx=5 vld=1) leg(src1_vld=1 src1_raw=32 src2_vld=0 dst_raw=0 opcode=0000202f)
+UNIT cycleB error=1 divergence=1
+UNIT cycleC error=1 divergence=1
+UNIT PASS
+core/tb/tb_shadow_mon_unit.v:106: $finish called at 40000 (1ps)
+UISA_MON FINAL total_valid=3 error_count=1 divergence=1
+UISA_MON FINAL violations vld=0 dst=0 src0=0 src1=0 src2=1 class=0 len=0 boundary=0 seq=0 macro_rep=0 orphan=0
+UISA_MON FINAL exemptions exc_class_vec=1 exc_class_ill=0 exc_fp_src=0 exc_vec_src=1 map_idx32=2 map_amo_sc_src1=0 map_amo_store_src1=2 map_perf_src2=0 map_x0_explicit=0 map_cmv=0
+UISA_MON FINAL class[9]=2
+UISA_MON FINAL class[16]=1

@@ -473,6 +473,10 @@ module ct_idu_rf_dp(
   viq1_dp_issue_entry,
   viq1_dp_issue_read_data,
   viq1_xx_gateclk_issue_en,
+`ifdef UISA_P2
+  biq_dp_issue_read_p2x,
+  ctrl_rf_pipe2_inst_vld,
+`endif
   viq1_xx_issue_en
 );
 
@@ -487,6 +491,10 @@ input            aiq1_xx_gateclk_issue_en;
 input            aiq1_xx_issue_en;                      
 input   [11 :0]  biq_dp_issue_entry;                    
 input   [81 :0]  biq_dp_issue_read_data;                
+`ifdef UISA_P2
+input   [56 :0]  biq_dp_issue_read_p2x;                
+input            ctrl_rf_pipe2_inst_vld;                
+`endif 
 input            biq_xx_gateclk_issue_en;               
 input            biq_xx_issue_en;                       
 input            cp0_idu_icg_en;                        
@@ -965,6 +973,17 @@ reg     [6  :0]  rf_pipe1_prf_src1_preg;
 reg     [63 :0]  rf_pipe1_src0_data;                    
 reg     [63 :0]  rf_pipe1_src1_data;                    
 reg     [81 :0]  rf_pipe2_data;                         
+`ifdef UISA_P2
+reg     [56 :0]  rf_pipe2_p2x;                          
+wire             uisa_p2_flush_p2x;                     
+wire    [7  :0]  uisa_p2_uop_func;                      
+wire    [20 :0]  uisa_p2_uop_offset;                    
+wire             uisa_p2_type_viol;                     
+wire    [7  :0]  uisa_p2_final_func;                    
+wire    [20 :0]  uisa_p2_final_offset;                  
+wire    [31 :0]  uisa_p2_det_error_count;               
+wire    [31 :0]  uisa_p2_det_compare_count;             
+`endif
 reg     [6  :0]  rf_pipe2_fwd_src0_preg;                
 reg     [6  :0]  rf_pipe2_fwd_src1_preg;                
 reg     [11 :0]  rf_pipe2_iq_entry;                     
@@ -2646,6 +2665,20 @@ begin
   end
 end
 
+`ifdef UISA_P2
+// Pass 2a B1: sibling 57-bit payload register with identical rf_pipe2_clk /
+// biq_xx_issue_en qualification as rf_pipe2_data; flush clears valid only.
+always @(posedge rf_pipe2_clk or negedge cpurst_b)
+begin
+  if(!cpurst_b)
+    rf_pipe2_p2x[56:0]            <= 57'b0;
+  else if(biq_xx_issue_en)
+    rf_pipe2_p2x[56:0]            <= biq_dp_issue_read_p2x[56:0];
+  else
+    rf_pipe2_p2x[56:0]            <= rf_pipe2_p2x[56:0];
+end
+`endif
+
 //----------------------------------------------------------
 //                Source Pipeline Registers
 //----------------------------------------------------------
@@ -2732,6 +2765,49 @@ ct_idu_rf_pipe2_decd  x_ct_idu_rf_pipe2_decd (
 //decode input
 assign pipe2_decd_opcode[31:0]      = rf_pipe2_data[BIQ_OPCODE:BIQ_OPCODE-31];
 
+`ifdef UISA_P2
+//==========================================================
+//  Pass 2a B1: pipe2 payload mapper / mux / detector
+//  (contract §4.4/§5; mapper transitional until BJU canonical)
+//==========================================================
+assign uisa_p2_flush_p2x = rtu_idu_flush_fe || rtu_idu_flush_is;
+
+ct_idu_uop_p2map  x_ct_idu_uop_p2map (
+  .p2x            (rf_pipe2_p2x[56:0]           ),
+  .func           (uisa_p2_uop_func[7:0]        ),
+  .offset         (uisa_p2_uop_offset[20:0]     ),
+  .type_viol      (uisa_p2_type_viol            )
+);
+
+`ifdef UISA_P2_SWITCH
+assign uisa_p2_final_func[7:0]      = uisa_p2_uop_func[7:0];
+assign uisa_p2_final_offset[20:0]   = uisa_p2_uop_offset[20:0];
+`else
+assign uisa_p2_final_func[7:0]      = pipe2_decd_func[7:0];
+assign uisa_p2_final_offset[20:0]   = pipe2_decd_offset[20:0];
+`endif
+
+ct_idu_uop_p2det  x_ct_idu_uop_p2det (
+  .clk            (forever_cpuclk                       ),
+  .cpurst_b       (cpurst_b                             ),
+  .flush          (uisa_p2_flush_p2x                    ),
+  .issue_vld      (ctrl_rf_pipe2_inst_vld               ),
+  .legacy_func    (pipe2_decd_func[7:0]                 ),
+  .legacy_offset  (pipe2_decd_offset[20:0]              ),
+  .uop_func       (uisa_p2_uop_func[7:0]                ),
+  .uop_offset     (uisa_p2_uop_offset[20:0]             ),
+  .uop_type_viol  (uisa_p2_type_viol                    ),
+  .final_func     (uisa_p2_final_func[7:0]              ),
+  .final_offset   (uisa_p2_final_offset[20:0]           ),
+  .legacy_opcode  (rf_pipe2_data[BIQ_OPCODE:BIQ_OPCODE-31]),
+  .error_count    (uisa_p2_det_error_count[31:0]        ),
+  .compare_count  (uisa_p2_det_compare_count[31:0]      )
+);
+
+wire _uisa_p2_rf_unused_ok = &{1'b0, uisa_p2_det_error_count,
+                                uisa_p2_det_compare_count};
+`endif
+
 //----------------------------------------------------------
 //                    Source Operand 0
 //----------------------------------------------------------
@@ -2780,10 +2856,18 @@ assign dp_biq_rf_rdy_clr[1]         = rf_pipe2_src1_no_rdy;
 //----------------------------------------------------------
 //output to iu
 assign idu_iu_rf_pipe2_iid[6:0]     = rf_pipe2_data[BIQ_IID:BIQ_IID-6];
+`ifdef UISA_P2
+assign idu_iu_rf_pipe2_func[7:0]    = uisa_p2_final_func[7:0];
+`else
 assign idu_iu_rf_pipe2_func[7:0]    = pipe2_decd_func[7:0];
+`endif
 assign idu_iu_rf_pipe2_src0[63:0]   = rf_pipe2_src0_data[63:0];
 assign idu_iu_rf_pipe2_src1[63:0]   = rf_pipe2_src1_data[63:0];
+`ifdef UISA_P2
+assign idu_iu_rf_pipe2_offset[20:0] = uisa_p2_final_offset[20:0];
+`else
 assign idu_iu_rf_pipe2_offset[20:0] = pipe2_decd_offset[20:0];
+`endif
 assign idu_iu_rf_pipe2_length       = rf_pipe2_data[BIQ_LENGTH];
 assign idu_iu_rf_pipe2_pid[4:0]     = rf_pipe2_data[BIQ_PID:BIQ_PID-4];
 assign idu_iu_rf_pipe2_rts          = rf_pipe2_data[BIQ_RTS];

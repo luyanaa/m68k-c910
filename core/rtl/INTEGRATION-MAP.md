@@ -194,15 +194,41 @@ opcodes (which are only legal under `slot_role=AMO_ALU`) and lets the packer
 overlay the real register operands from the legacy IR word (adjudication
 B18/O2: `amo_amoalu_inst_data` zeroes register fields in the synthetic opcode
 while the legacy IR carries `src0/src1/dst`; `IR_SRC0_REG=[38:33]`,
-`IR_SRC1_REG=[45:40]`, `IR_DST_REG=[53:48]`).  The overlay is applied for `ROLE_AMO_ALU` (all operands), for the
-`ROLE_AMO_LOAD` destination (legacy temp index 32 when rd==0), and for
-FP/VECTOR/ILLEGAL adapter outputs (the Pass 1 adapter leaves FP/vector
-operand/dst fields undecoded and zeroes illegal operands; overlay restores
-the canonical legacy destination fields).  This keeps `luop.dst_vld` matching
-the canonical `IR_DST_VLD && !IR_DST_X0` rule universally.  If a future config
-makes `IR_DST_REG==32` ambiguous for ALU split pieces, the documented fallback
-is to degrade to `NORMAL` (plain ALU decode; still semantically honest per
-B18/O2/O3, with min/max synthetic opcodes landing in ILLEGAL per B14).
+`IR_SRC1_REG=[45:40]`, `IR_DST_REG=[53:48]`).
+
+**Packer legacy-IR overlay (adjudication G.2/G.3)**:
+
+* All overlaid 6-bit legacy register fields apply the G.2 TEMP_INT rule:
+  `raw==32` -> `reg_class=TEMP_INT, idx=0`; `raw 0..31` -> `INT, idx=raw`
+  (`legacy_reg_class`/`legacy_reg_index` in `ct_idu_uop_pack.v`).  Indices
+  33..63 are reserved by G.2 and passed through as `INT/idx=raw` (no valid
+  RTL path produces them).
+* `ROLE_AMO_ALU`: overlay src0/src1/src2_vld/dst from legacy IR (as above).
+* `ROLE_AMO_LOAD`: overlay dst from legacy IR (rd==0 carries temp32 in
+  `amo_amoload_inst_data`, `ct_idu_id_split_long.v:1322-1324`).
+* `ROLE_AMO_STORE`: legacy `amo_amostore_inst_data` carries the store data in
+  `IR_SRC1_REG=6'd32` (`ct_idu_id_split_long.v:1344-1350`; `IR_SRC0_REG=rs1`,
+  `IR_SRC1_VLD=1`, no `IR_SRC2` field exists in the legacy IR word, `src2_vld`
+  is 0).  The adapter/canonical B9 representation puts store data in shadow
+  `src2`; `adj_luop` overlays shadow `src2` from legacy `IR_SRC1` with the G.2
+  mapping -> `TEMP_INT/idx0/vld1`, replacing the adapter's stale opcode-rs2
+  value (G.3 live-bug fix).
+* `ROLE_AMO_SC`: same legacy carrier (`amo_sc_inst_data` puts rs2 in
+  `IR_SRC1`, `ct_idu_id_split_long.v:1293-1296`); overlay shadow `src2` from
+  legacy `IR_SRC1` (maps to `INT/rs2/vld1`), keeping AMO_SC/STORE uniform.
+  A missing AMO_STORE/AMO_SC overlay is caught by the monitor's src2↔legacy
+  src1 comparison (`operand_src2` violation), not hidden.
+* FP/VECTOR/ILLEGAL adapter outputs: overlay canonical legacy destination
+  fields (the Pass 1 adapter leaves FP/vector operand/dst fields undecoded and
+  zeroes illegal operands).
+* Role identification for AMO_STORE is the same `synth_role` predicate
+  (`INST_TYPE==LSU_P5`, AMO opcode/funct3/funct5); the existing marker is
+  sufficient for every split-long AMO piece (all long-split types except
+  AMO are tied off, `ct_idu_id_decd_special.v:166-176`).  If a future config
+  makes `IR_DST_REG==32` ambiguous for ALU split pieces, the documented
+  fallback is to degrade to `NORMAL` (plain ALU decode; still semantically
+  honest per B18/O2/O3, with min/max synthetic opcodes landing in ILLEGAL
+  per B14).
 
 ### 3.3 Grouping and `macro_t` ownership
 
@@ -234,24 +260,68 @@ pass1-integration-design §3 and uop-spec §6:
 `ct_idu_uop_mon` checks (all under `UISA_SHADOW`):
 
 1. `shadow_vld[N] == legacy_ir_instN_vld` every cycle (including stall).
-2. Per valid slot: `luop.dst_vld == (IR_DST_VLD && !IR_DST_X0)`.
-3. `op_class` ↔ `IR_INST_TYPE` whitelist mapping; `VECTOR` exempt (B15),
-   `ILLEGAL` allowed for any INST_TYPE.  `FP` is allowed under `ALU` because
-   the split-short FP write path uses `IR_INST_TYPE=ALU` for its piece-0
-   (`ct_idu_id_split_short.v:697-700`).  Table is documented in-file.
-4. Exactly one `first` and one `last` per macro; group_seq 0-based strictly
-   incremental continuity across slots and cycles; macro_ref and full 47-bit
-   `macro_t` replication equality across pieces; no orphan continuation after
-   flush/kill (monitor resets its open-macro state on flush).
+2. **Field-by-field operand comparison** per valid slot against the legacy IR
+   word: shadow `src0/src1/src2/dst` `(class,index,vld)` vs legacy
+   `IR_SRC0_VLD/REG`, `IR_SRC1_VLD/REG`, `IR_SRC2_VLD` (legacy IR has no src2
+   register field), `IR_DST_VLD/REG/X0` (tapped at `ct_idu_top` from
+   `dp_rt_instN_src0_reg/src1_reg/dst_reg[5:0]`, which are direct outputs of
+   the IR register word; `ct_idu_ir_dp.v:1530-1568`).  Standard invalid-operand
+   rule: when expected vld=0, class/index are don't-care.  G.2 temp mapping
+   `raw 32 <-> TEMP_INT idx0` is applied identically in packer and monitor.
+   Violation counters are split per operand (`operand_dst`, `operand_src0`,
+   `operand_src1`, `operand_src2`).
+3. `op_class` ↔ `IR_INST_TYPE` whitelist mapping; `FP` allowed under `ALU`
+   because split-short FP piece-0 uses `INST_TYPE=ALU`
+   (`ct_idu_id_split_short.v:697-700`).  `VECTOR` and `ILLEGAL` class
+   exemptions are explicitly counted (`exc_class_vec`, `exc_class_ill`), not
+   silent.
+4. Grouping invariants: exactly one `first`/`last` per macro; group_seq
+   0-based strictly incremental across slots/cycles; macro_ref and 47-bit
+   `macro_t` replication equality; no orphan continuation after flush/kill.
 5. `macro_t.inst_len == (IR_LENGTH ? 4 : 2)` on each macro's first piece.
-6. Counters: `total_valid_count` (slot-cycles), per-op_class distribution
-   `class_count[0:31]`, per-check violation counters; violation `$display`
-   includes cycle, slot, pc and opcode.
-7. Live report: monitor output ports `error_count` / `total_valid_count` are
-   wired in `ct_idu_top`; additionally the monitor prints a final summary via
-   an end-of-simulation `final` block and `$display` on every violation.  The
-   `$display`/`final` side effects keep the monitor and its counters live
-   under Verilator DCE (no changes to the vendor testbench needed).
+6. **Explicit counted equivalence/exemption list** (all reported in final
+   summary; no silent skips):
+   * `exc_fp_src` / `exc_vec_src`: FP/VECTOR src operand compare skipped
+     (adapter FP/VECTOR are UNSUPPORTED stubs; Pass 1 FP/vector semantics out
+     of scope; B15).
+   * `map_idx32`: G.2 temp conversion occurrences (per compared field).
+   * `map_amo_sc_src1` / `map_amo_store_src1`: AMO_SC / AMO_STORE legacy
+     `IR_SRC1` carrier compared to shadow `src2`; shadow `src1` expected
+     invalid (G.3 / B9 layout).  This exact mapping is what catches a missing
+     AMO_STORE overlay.
+   * `map_perf_src2`: legacy `IR_SRC2_VLD=1` (perf mveqz/mvnez/mul-acc) has
+     no legacy src2 reg field; expected shadow src2 index is the legacy dst
+     register (old dest = rd field, B5/B7).
+   * `map_x0_explicit`: uop-spec §8 canonical explicit x0 source on
+     COMPRESSED instructions only (shadow `srcN_vld=1 INT/idx0` where legacy
+     positional decode left that source invalid: c.li, c.nop, c.beqz/c.bnez
+     src1, etc.; 32-bit forms remain exact).
+   * `map_cmv`: compressed `c.mv` canonicalized to `add rd,x0,rs2`: legacy
+     positional `src0=rs2/src1 invalid` maps to shadow `src1=rs2` plus
+     explicit `src0=x0` (`ct_idu_id_decd.v:494-506` legacy positional capture
+     vs uop-spec §8; `ct_idu_id_split_short` not involved).
+   * CSR imm forms: **no exemption needed / exact vld rule**.  Legacy
+     `ct_idu_id_fence.v:375-402` sets `IR_SRC0_VLD = csrr` (0 for
+     csrrwi/csrrsi/csrrci) while still carrying the zimm bits in
+     `IR_SRC0_REG`; adapter G.1 emits `src0_vld=0`.  Both sides vld=0 =>
+     class/index don't-care; if either side vld differs it is a hard
+     `operand_src0` violation.
+   * `div_vill` (G.8): vector/vset path slot where shadow VECTOR-legal
+     (`op_class=VECTOR`) differs from legacy `IR_ILLEGAL` (reconstructed from
+     `IS_EXPT` expt_vld+vector 2; `ct_idu_id_dp.v:1196-1198,1240-1242`).
+     Counted in `divergence_count` (output port wired in `ct_idu_top`),
+     printed as `UISA_MON DIVERGENCE` and in the final summary; **not** added
+     to `error_count`.
+7. Counters: `total_valid_count` (slot-cycles), per-op_class distribution
+   `class_count[0:31]`, per-check violation counters, exemption/mapping/
+   divergence counters; violation `$display` includes cycle, slot, pc, opcode
+   and shadow/legacy operand values.
+8. Live report: monitor output ports `error_count`, `total_valid_count`,
+   `divergence_count` are wired in `ct_idu_top`; violation/divergence
+   `$display`, first-valid message, final `final` summary and DCE-resistant
+   outputs keep the monitor live under Verilator (the SV `final` block is the
+   documented verification-side exception per G.6; monitor is ifdef-gated and
+   not synthesized).
 
 ## 5. Vendor change list (minimum, additive)
 
@@ -266,14 +336,22 @@ Only `C910_RTL_FACTORY/gen_rtl/idu/rtl/ct_idu_top.v`:
   * `ct_idu_uop_mon` connected to pack shadow outputs,
     `ctrl_top_ir_inst0..3_vld`, `dp_ir_inst0..3_data`,
     `dp_ctrl_ir_inst0..3_ctrl_info`, `dp_ctrl_ir_inst0..3_dst_vld`,
-    `dp_ctrl_ir_inst0..3_dst_x0`, `ctrl_ir_stall`, flush.
+    `dp_ctrl_ir_inst0..3_dst_x0`, the existing `dp_rt_inst0..3_src0_reg`,
+    `dp_rt_inst0..3_src1_reg`, `dp_rt_inst0..3_dst_reg` wires (operand
+    field-by-field compare), `ctrl_ir_stall`, flush; output
+    `divergence_count` wired to `uisa_mon_divergence`.
 * No new ports on any vendor module; no new wires outside the ifdef.
 
 Build mechanism (no vendored filelist edits): `ci/shadow/run_shadow.sh`
 invokes Verilator with the existing `smart_run/logical/filelists/sim_verilator.fl`
 unchanged, adding `+define+UISA_SHADOW`, `+incdir+<root>/core/generated`,
 and the three `core/rtl/ct_idu_uop_*.v` files in a separate build directory
-`smart_run/work/obj_dir_shadow`.  Logs/results land in `ci/shadow/logs/`.
-Default baseline (`ci/baseline/run_baseline.sh`, no define) does not read
-`ci/shadow/` and sees byte-identical vendored RTL except for the inert
-`` `ifdef UISA_SHADOW`` text block.
+`smart_run/work/obj_dir_shadow` (`--output-split 10000` for parallel C++
+compile; fixed `+verilator+seed+12345` for reproducible vendor-testbench
+pre-reset random initialization).  Logs/results land in `ci/shadow/logs/`.
+Default no-define check uses the same flow without the define/core files
+(`ci/shadow/run_default_laneb.sh`, separate `obj_dir_default_laneb`), so it
+sees byte-identical vendored RTL except for the inert `` `ifdef`` text blocks.
+Validation evidence paths: `ci/shadow/logs/` (main run, 5 cases PASS),
+`ci/shadow/logs_laneb/` (isolated copy run, 5 cases PASS),
+`ci/shadow/logs_default_laneb/` (no-define hello_world/ISA_IMAC PASS).

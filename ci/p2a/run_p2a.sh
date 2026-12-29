@@ -256,7 +256,7 @@ run_one() {
   esac
 
   local rc=0
-  ( cd "$dir" && timeout "$SIM_TIMEOUT" "$simbin" ) > "$simlog" 2>&1 || rc=$?
+  ( cd "$dir" && timeout "$SIM_TIMEOUT" "$simbin" "${UISA_SIM_ARGS:-+verilator+seed+12345}" ) > "$simlog" 2>&1 || rc=$?
   local report
   report="$(cat "$dir/run_case.report" 2>/dev/null || echo MISSING)"
 

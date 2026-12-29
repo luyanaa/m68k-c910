@@ -175,7 +175,7 @@ run_case() {
   rm -f "$WORK/run_case.report"
   ( cd "$WORK" && \
     if [ "$SIM" = verilator ]; then
-      timeout "$SIM_TIMEOUT" ./obj_dir/Vtop
+      timeout "$SIM_TIMEOUT" ./obj_dir/Vtop "${UISA_SIM_ARGS:-+verilator+seed+12345}"
     else
       timeout "$SIM_TIMEOUT" vvp xuantie_core.vvp
     fi ) > "$simlog" 2>&1 || {

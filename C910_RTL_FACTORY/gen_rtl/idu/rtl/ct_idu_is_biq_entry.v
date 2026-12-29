@@ -62,6 +62,10 @@ module ct_idu_is_biq_entry(
   x_pop_other_entry,
   x_rdy,
   x_read_data,
+`ifdef UISA_P2
+  x_create_p2x,
+  x_read_p2x,
+`endif
   x_vld,
   x_vld_with_frz
 );
@@ -103,6 +107,9 @@ input   [1 :0]  x_alu0_reg_fwd_vld;
 input   [1 :0]  x_alu1_reg_fwd_vld;                     
 input   [10:0]  x_create_agevec;                        
 input   [81:0]  x_create_data;                          
+`ifdef UISA_P2
+input   [56 :0]  x_create_p2x;                           
+`endif
 input           x_create_dp_en;                         
 input           x_create_en;                            
 input           x_create_frz;                           
@@ -114,6 +121,9 @@ input   [10:0]  x_pop_other_entry;
 output  [10:0]  x_agevec;                               
 output          x_rdy;                                  
 output  [81:0]  x_read_data;                            
+`ifdef UISA_P2
+output  [56 :0]  x_read_p2x;                             
+`endif
 output          x_vld;                                  
 output          x_vld_with_frz;                         
 
@@ -123,6 +133,15 @@ reg             frz;
 reg     [6 :0]  iid;                                    
 reg             length;                                 
 reg     [31:0]  opcode;                                 
+`ifdef UISA_P2
+reg     [56:0]  p2x;                                    
+reg     [56:0]  uisa_p2pair_entry_prev_p2x;             
+reg             uisa_p2pair_entry_prev_en;              
+reg     [31:0]  uisa_p2pair_entry_err;                  
+reg     [56:0]  uisa_p2pair_freeze_prev_p2x;            
+reg             uisa_p2pair_freeze_prev_hold;           
+reg     [31:0]  uisa_p2pair_freeze_err;                 
+`endif
 reg             pcall;                                  
 reg     [4 :0]  pid;                                    
 reg             rts;                                    
@@ -381,6 +400,20 @@ begin
   end
 end
 
+`ifdef UISA_P2
+// Pass 2a B1: sibling 57-bit payload register with identical create_clk /
+// x_create_dp_en qualification as opcode; flush clears valid only (data holds).
+always @(posedge create_clk or negedge cpurst_b)
+begin
+  if(!cpurst_b)
+    p2x[56:0]       <= 57'b0;
+  else if(x_create_dp_en)
+    p2x[56:0]       <= x_create_p2x[56:0];
+  else
+    p2x[56:0]       <= p2x[56:0];
+end
+`endif
+
 //rename for read output
 assign x_read_data[BIQ_OPCODE:BIQ_OPCODE-31] = opcode[31:0];
 assign x_read_data[BIQ_IID:BIQ_IID-6]        = iid[6:0];
@@ -393,6 +426,69 @@ assign x_read_data[BIQ_PID:BIQ_PID-4]        = pid[4:0];
 assign x_read_data[BIQ_VLMUL:BIQ_VLMUL-1]    = vlmul[1:0];
 assign x_read_data[BIQ_VSEW:BIQ_VSEW-2]      = vsew[2:0];
 assign x_read_data[BIQ_VL:BIQ_VL-7]          = vl[7:0];
+`ifdef UISA_P2
+assign x_read_p2x[56:0]                      = p2x[56:0];
+
+//----------------------------------------------------------
+//  U2 pairing assertion: site=entry
+//  payload captured on exactly the opcode x_create_dp_en enable
+//----------------------------------------------------------
+always @(posedge forever_cpuclk or negedge cpurst_b)
+begin
+  if(!cpurst_b) begin
+    uisa_p2pair_entry_prev_en     <= 1'b0;
+    uisa_p2pair_entry_prev_p2x    <= 57'b0;
+    uisa_p2pair_entry_err[31:0]   <= 32'b0;
+  end
+  else begin
+    if(uisa_p2pair_entry_prev_en
+       && (p2x[56:0] != uisa_p2pair_entry_prev_p2x[56:0])) begin
+      uisa_p2pair_entry_err[31:0] <= uisa_p2pair_entry_err[31:0] + 32'b1;
+      if(uisa_p2pair_entry_err[31:0] < 32'd64)
+        $display("UISA_P2PAIR VIOLATION site=entry errors=%0d got=%h exp=%h",
+                 uisa_p2pair_entry_err[31:0], p2x[56:0],
+                 uisa_p2pair_entry_prev_p2x[56:0]);
+    end
+    else
+      uisa_p2pair_entry_err[31:0] <= uisa_p2pair_entry_err[31:0];
+    uisa_p2pair_entry_prev_en  <= x_create_dp_en;
+    uisa_p2pair_entry_prev_p2x <= x_create_p2x[56:0];
+  end
+end
+
+//----------------------------------------------------------
+//  U2 pairing assertion: site=freeze
+//  read payload stable while frozen (no create / frz_clr)
+//----------------------------------------------------------
+always @(posedge forever_cpuclk or negedge cpurst_b)
+begin
+  if(!cpurst_b) begin
+    uisa_p2pair_freeze_prev_hold <= 1'b0;
+    uisa_p2pair_freeze_prev_p2x  <= 57'b0;
+    uisa_p2pair_freeze_err[31:0] <= 32'b0;
+  end
+  else begin
+    if(uisa_p2pair_freeze_prev_hold
+       && (p2x[56:0] != uisa_p2pair_freeze_prev_p2x[56:0])) begin
+      uisa_p2pair_freeze_err[31:0] <= uisa_p2pair_freeze_err[31:0] + 32'b1;
+      if(uisa_p2pair_freeze_err[31:0] < 32'd64)
+        $display("UISA_P2PAIR VIOLATION site=freeze errors=%0d got=%h exp=%h",
+                 uisa_p2pair_freeze_err[31:0], p2x[56:0],
+                 uisa_p2pair_freeze_prev_p2x[56:0]);
+    end
+    else
+      uisa_p2pair_freeze_err[31:0] <= uisa_p2pair_freeze_err[31:0];
+    uisa_p2pair_freeze_prev_hold <= frz && !x_create_en && !x_frz_clr
+                                    && !x_create_dp_en;
+    uisa_p2pair_freeze_prev_p2x  <= x_read_p2x[56:0];
+  end
+end
+
+final begin
+  $display("UISA_P2PAIR FINAL site=entry errors=%0d", uisa_p2pair_entry_err[31:0]);
+  $display("UISA_P2PAIR FINAL site=freeze errors=%0d", uisa_p2pair_freeze_err[31:0]);
+end
+`endif
 
 //==========================================================
 //              Source Dependency Information

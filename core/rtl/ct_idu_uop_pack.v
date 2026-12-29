@@ -141,34 +141,67 @@ function [3:0] synth_role;
   end
 endfunction
 
+// TEMP register mapping (adjudication G.2): legacy 6-bit register field
+// value 32 (RV has no x32; legal architectural indices are 0..31) is always
+// emitted as reg_class=TEMP_INT, idx=0 (Pass 1 temp window = 1).
+function [3:0] legacy_reg_class;
+  input [5:0] raw;
+  begin
+    legacy_reg_class = (raw == 6'd32) ? `UISA_RC_TEMP_INT : `UISA_RC_INT;
+  end
+endfunction
+
+function [5:0] legacy_reg_index;
+  input [5:0] raw;
+  begin
+    legacy_reg_index = (raw == 6'd32) ? 6'd0 : raw;
+  end
+endfunction
+
 // Overlay legacy IR operands where the adapter cannot recover them.
-// AMO_ALU synthetic opcode zeroes register fields (adjudication B18/O2).
+// AMO_ALU synthetic opcode zeroes register fields (adjudication B18/O2, G.2).
 // AMO_LOAD with rd==0 carries its destination in TEMP index 32 in the IR word.
+// AMO_STORE/AMO_SC: legacy split rewrites carry the store data in IR_SRC1
+//   (temp32 for amostore, ct_idu_id_split_long.v:1347-1348; rs2 for sc,
+//   :1295-1296), whereas the adapter/canonical B9 representation carries store
+//   data in src2 -> overlay src2 from legacy src1 (G.3).
 function [161:0] adj_luop;
   input [161:0] in_luop;
   input [3:0]   role;
   input [177:0] ir;
   reg [161:0] t;
+  reg [5:0]   ls0;
+  reg [5:0]   ls1;
+  reg [5:0]   ld;
   begin
+    ls0 = ir[IR_SRC0_REG:IR_SRC0_REG-5];
+    ls1 = ir[IR_SRC1_REG:IR_SRC1_REG-5];
+    ld  = ir[IR_DST_REG:IR_DST_REG-5];
     t = in_luop;
     if (role == ROLE_AMO_ALU) begin
-      t[`UISA_LUOP_SRC0_CLASS] = `UISA_RC_INT;
-      t[`UISA_LUOP_SRC0_IDX]   = ir[IR_SRC0_REG:IR_SRC0_REG-5];
+      t[`UISA_LUOP_SRC0_CLASS] = legacy_reg_class(ls0);
+      t[`UISA_LUOP_SRC0_IDX]   = legacy_reg_index(ls0);
       t[`UISA_LUOP_SRC0_VLD]   = ir[IR_SRC0_VLD];
-      t[`UISA_LUOP_SRC1_CLASS] = `UISA_RC_INT;
-      t[`UISA_LUOP_SRC1_IDX]   = ir[IR_SRC1_REG:IR_SRC1_REG-5];
+      t[`UISA_LUOP_SRC1_CLASS] = legacy_reg_class(ls1);
+      t[`UISA_LUOP_SRC1_IDX]   = legacy_reg_index(ls1);
       t[`UISA_LUOP_SRC1_VLD]   = ir[IR_SRC1_VLD];
       t[`UISA_LUOP_SRC2_CLASS] = `UISA_RC_INT;
       t[`UISA_LUOP_SRC2_IDX]   = 6'd0;
       t[`UISA_LUOP_SRC2_VLD]   = ir[IR_SRC2_VLD];
-      t[`UISA_LUOP_DST_CLASS]  = `UISA_RC_INT;
-      t[`UISA_LUOP_DST_IDX]    = ir[IR_DST_REG:IR_DST_REG-5];
+      t[`UISA_LUOP_DST_CLASS]  = legacy_reg_class(ld);
+      t[`UISA_LUOP_DST_IDX]    = legacy_reg_index(ld);
       t[`UISA_LUOP_DST_VLD]    = ir[IR_DST_VLD] && !ir[IR_DST_X0];
     end
     else if (role == ROLE_AMO_LOAD) begin
-      t[`UISA_LUOP_DST_CLASS]  = `UISA_RC_INT;
-      t[`UISA_LUOP_DST_IDX]    = ir[IR_DST_REG:IR_DST_REG-5];
+      t[`UISA_LUOP_DST_CLASS]  = legacy_reg_class(ld);
+      t[`UISA_LUOP_DST_IDX]    = legacy_reg_index(ld);
       t[`UISA_LUOP_DST_VLD]    = ir[IR_DST_VLD] && !ir[IR_DST_X0];
+    end
+    else if ((role == ROLE_AMO_STORE) || (role == ROLE_AMO_SC)) begin
+      // store data operand: legacy IR_SRC1 carrier -> shadow src2 (G.3)
+      t[`UISA_LUOP_SRC2_CLASS] = legacy_reg_class(ls1);
+      t[`UISA_LUOP_SRC2_IDX]   = legacy_reg_index(ls1);
+      t[`UISA_LUOP_SRC2_VLD]   = ir[IR_SRC1_VLD];
     end
     // FP/VECTOR are intentionally unsupported stubs in the Pass 1 adapter
     // (no operand/dst decode; attrs[7]=UNSUPPORTED); ILLEGAL is suppressed to
@@ -177,8 +210,8 @@ function [161:0] adj_luop;
     else if ((in_luop[`UISA_LUOP_OP_CLASS] == `UISA_OC_FP) ||
              (in_luop[`UISA_LUOP_OP_CLASS] == `UISA_OC_VECTOR) ||
              (in_luop[`UISA_LUOP_OP_CLASS] == `UISA_OC_ILLEGAL)) begin
-      t[`UISA_LUOP_DST_CLASS]  = `UISA_RC_INT;
-      t[`UISA_LUOP_DST_IDX]    = ir[IR_DST_REG:IR_DST_REG-5];
+      t[`UISA_LUOP_DST_CLASS]  = legacy_reg_class(ld);
+      t[`UISA_LUOP_DST_IDX]    = legacy_reg_index(ld);
       t[`UISA_LUOP_DST_VLD]    = ir[IR_DST_VLD] && !ir[IR_DST_X0];
     end
     adj_luop = t;
