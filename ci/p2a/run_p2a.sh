@@ -55,6 +55,10 @@ case_req_form_mask() {
     p2a_branch_compress) echo 0x1f00   ;; # c.j,c.beqz,c.bnez,c.jr,c.jalr
     p2a_branch_linksplit) echo 0x20c0  ;; # jal,jalr,link-piece
     p2a_biq_fill)        echo 0x73f    ;; # 6 conds + c.j/c.beqz/c.bnez
+    # Pass 2b ALU-pipe stress cases: form coverage masks are 0x0 placeholders
+    # (frozen later).
+    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure)
+                         echo 0x0 ;;
     # Non-stress cases: no per-case form requirement. Coverage completeness is
     # a MATRIX property enforced by the aggregate gate (REQ_FORM_MASK across
     # all cases); individual non-branch cases cannot exercise all 14 forms.
@@ -65,7 +69,11 @@ case_req_form_mask() {
 
 case_req_path_mask() {
   case "$1" in
-    p2a_biq_fill) echo 0x6 ;; # queue-entry + replay (BIQ fill + storm)
+    p2a_biq_fill)        echo 0x6 ;; # queue-entry + replay (BIQ fill + storm)
+    # Pass 2b ALU-pipe stress cases: coverage masks are 0x0 placeholders
+    # (form/path masks are frozen later).
+    p2b_alu_matrix|p2b_muldiv_storm|p2b_aiq_fill|p2b_cmp_forms|p2b_dlb_pressure)
+                         echo 0x0 ;;
     *)            echo 0x0 ;;
   esac
 }
@@ -86,6 +94,11 @@ case_info() {
     p2a_branch_compress) echo "$SMART/tests/cases/p2a_branch_compress|p2a_branch_compress|plain" ;;
     p2a_branch_linksplit) echo "$SMART/tests/cases/p2a_branch_linksplit|p2a_branch_linksplit|plain" ;;
     p2a_biq_fill)        echo "$SMART/tests/cases/p2a_biq_fill|p2a_biq_fill|plain" ;;
+    p2b_alu_matrix)      echo "$SMART/tests/cases/p2b_alu_matrix|p2b_alu_matrix|plain" ;;
+    p2b_muldiv_storm)    echo "$SMART/tests/cases/p2b_muldiv_storm|p2b_muldiv_storm|plain" ;;
+    p2b_aiq_fill)        echo "$SMART/tests/cases/p2b_aiq_fill|p2b_aiq_fill|plain" ;;
+    p2b_cmp_forms)       echo "$SMART/tests/cases/p2b_cmp_forms|p2b_cmp_forms|plain" ;;
+    p2b_dlb_pressure)    echo "$SMART/tests/cases/p2b_dlb_pressure|p2b_dlb_pressure|plain" ;;
     hello_world)         echo "$SMART/tests/cases/hello_world|hello_world|hw" ;;
     ISA_IMAC)            echo "$SMART/tests/cases/ISA/ISA_IMAC|ct_imac_smoke|plain" ;;
     csr)                 echo "$SMART/tests/cases/csr|ct_csr_operate|plain" ;;

@@ -39,7 +39,7 @@ python3 core/generator/golden_rv64.py [--selftest] [--fs N] [--frm N] [--vill] [
 Each input line: `[c_]<hex> [key=value ...]` (whitespace/comma separated;
 `#`/`//` comments allowed), stdin if `FILE` omitted.  Supported overrides:
 `fs=`, `frm=`, `vill=`, `cskyee=`, `len=2`/`len=4`, `role=`.  One JSON object
-per input line with all decoded fields.  `--selftest` runs 180 embedded
+per input line with all decoded fields.  `--selftest` runs 205 embedded
 directed cases.
 
 ## 2. Coverage checklist
@@ -133,8 +133,8 @@ is recognized unconditionally (ADAPTER-PORTS §3.1, adjudication §C).
 
 | Family | Status | Notes |
 |---|---|---|
-| Scalar FP F/D and Zfh H forms (OP-FP 0x53, FMA 0x43/47/4B/4F, FP loads/stores 0x07/0x27 funct3=1..3, C.FLD/C.FSD/C.FLDSP/C.FSDSP) | Y | legal iff `fs!=0`, encoding valid, rm legal (rm 5/6 illegal; rm 7 illegal if frm in 5..7). Legal -> op_class FP, function_id=0, ext_func=0, attributes[7]=1, other fields zero. |
-| Vector OP-V (0x57), vector loads/stores (0x07/0x27 funct3=0,5,6,7) | Y | legal iff `vill=0` (vset* config encodings exempt). Legal -> op_class VECTOR, function_id=0, ext_func=0, attributes[7]=1, other fields zero. |
+| Scalar FP F/D and Zfh H forms (OP-FP 0x53, FMA 0x43/47/4B/4F, FP loads/stores 0x07/0x27 funct3=1..3, C.FLD/C.FSD/C.FLDSP/C.FSDSP) | Y | legal iff `fs!=0`, encoding valid, rm legal (rm 5/6 illegal; rm 7 illegal if frm in 5..7). Legal -> op_class FP, function_id=0, ext_func=0, attributes[7]=1, other fields zero; **fmv.h.x / fmv.w.x / fmv.d.x additionally carry operand_size B16/B32/B64** (canonical width distinction, Pass 2b). |
+| Vector OP-V (0x57), vector loads/stores (0x07/0x27 funct3=0,5,6,7) | Y | legal iff `vill=0` (vset* config encodings exempt). Legal -> op_class VECTOR, ext_func=0, attributes[7]=1; vsetvli/vsetivli/vsetvl emit function_id VSETVLI/VSETIVLI/VSETVL (`0xE0/0xE1/0xE2`), vmv.v.x/vmv.s.x emit VMV_V_X/VMV_S_X (`0xE3/0xE4`), all other vector ops keep function_id=0 (Pass 2b canonical extension). |
 | Vector vendor-ID snapshot | note | Contract-deviation per adjudication B15: vendor `ct_idu_id_decd.v` hardwires `x_vec_inst=0`; golden keeps vill gating per contract. |
 
 ## 3. HINT vs reserved/illegal decisions (RVC, per RISC-V spec)
@@ -175,9 +175,13 @@ Notes:
   valid FP register.  Legality is `fs!=0`.
 - C.JAL is RV32-only.  On RV64 the 16-bit pattern `funct3=001, q=01` decodes
   as C.ADDIW for rd!=0; rd=0 is illegal/reserved.
-- C.MV expands to `add rd, x0, rs2`; C.ADD to `add rd, rd, rs2`; C.JR to
+- C.MV canonicalizes to `INT_ALU/MOV` with operands `src0=x0, src1=rs2`
+  (operand normalization is the same as the former `add rd,x0,rs2` expansion;
+  only function_id distinguishes it from real ADD); C.ADD expands to
+  `add rd, rd, rs2`; C.JR to
   `jalr x0,0(rs1)`; C.JALR to `jalr x1,0(rs1)`; C.BEQZ/BNEZ to `beq/bne
-  rs1', x0, offset`; C.LI to `addi rd, x0, imm`.
+  rs1', x0, offset`; C.LI canonicalizes to `INT_ALU/LI` with
+  `src0=x0, imm` (distinct from `addi rd,x0,imm`, which stays ADD).
 - Explicit x0 sources stay valid (`idx=0, valid=1`), e.g. C.NOP/C.LI/C.BEQZ
   canonical expansions; legacy ID vld bits differ on these (see §5).
 
@@ -219,7 +223,25 @@ already rules.  Summary of the adopted items:
   instructions (including compressed and split pieces).  (B10)
 - **Pseudo-AUIPC**: INT_ALU/ADD, pc_src=1, imm=4 (4-byte) or 2 (2-byte
   compressed C.JALR piece), imm_kind=INLINE, dst=opcode rd field; recognized
-  by opcode even at role=0.  (B11)
+  by opcode even at role=0.  (B11)  AUIPC vs pseudo-AUIPC remains
+  derivable: both are INT_ALU/ADD + pc_src=1, but AUIPC's already-shifted
+  U-type immediate always has `imm[11:0]==0`, while pseudo-AUIPC has
+  `imm==2` or `imm==4`.
+- **Canonical form distinctness (Pass 2b canonical extension)**: semantically
+  distinct single-uop forms must not collapse into a 32-bit ISA equivalent.
+  Allocations in `uisa_spec.py`:
+  - `c.mv` -> INT_ALU/`MOV` (`0x07`), operands unchanged (`src0=x0`,
+    `src1=rs2`); `add rd,x0,rs2` remains `ADD`.
+  - `c.li` -> INT_ALU/`LI` (`0x16`), sign-extended immediate; `addi rd,x0,imm`
+    remains `ADD`.
+  - `fmv.h.x` / `fmv.w.x` / `fmv.d.x` -> FP `operand_size=B16/B32/B64`
+    respectively (function_id/ext_func/attributes unchanged; other FP/VECTOR
+    forms keep the B8 zero-default).
+  - VECTOR `function_id` sub-namespace `0xE0-0xE4`: `VSETVLI` (`0xE0`),
+    `VSETIVLI` (`0xE1`), `VSETVL` (`0xE2`), `VMV_V_X` (`0xE3`),
+    `VMV_S_X` (`0xE4`); generic vector ops remain function_id=0.
+  - `c.ebreak` vs `c.add` verified distinct: SYSTEM/`EBREAK` (exc_class=EBREAK)
+    vs INT_ALU/`ADD`.
 - **srriw legality**: bit25 must be 0 (ID-table behavior); bit25=1 illegal
   unless matching another legal encoding.  (B13)
 - **T-Head pseudo min/max** (MIN/MINU/MAX/MAXU incl. word forms): illegal in
@@ -279,8 +301,9 @@ already rules.  Summary of the adopted items:
    explicit valid (`C.NOP/C.LI/C.BEQZ` etc.) and force `dst_vld=0` for rd=x0
    (legacy C.SLLI/ID vld quirks differ).
 3. **Compressed operand normalization**: 32-bit-equivalent view, e.g. C.MV
-   -> `add rd,x0,rs2`, C.LWSP/C.LDSP base x2; legacy ID operand-index/vld
-   quirks are not copied.
+   keeps the canonical `x0+rs2` operand view but emits `INT_ALU/MOV` rather
+   than `ADD`; C.LI emits `INT_ALU/LI` rather than `ADD`; legacy ID
+   operand-index/vld quirks are not copied.
 4. **T-Head cskyee gating**: opcode 0x0B customs illegal when cskyee=0; the
    legacy synthetic `0x01b0000b` sync trailer is recognized unconditionally
    (matches ADAPTER-PORTS §3.1 / adjudication pseudo-opcode rules).
@@ -300,6 +323,14 @@ already rules.  Summary of the adopted items:
     B7; legacy RTL adapter used B32/W32 too).
 12. **Raw pseudo min/max**: raw stream illegal per adjudication B14 (vendor
     ID table omission), legal only via AMO_ALU role.
+13. **Canonical form distinctness (Pass 2b extension)**: c.mv uses
+    `INT_ALU/MOV` and c.li uses `INT_ALU/LI` (legacy pipe0 control is
+    MISC_MV/LOGIC_CLI); fmv.h.x/fmv.w.x/fmv.d.x carry FP width in
+    `operand_size` B16/B32/B64 (legacy MTVR func 10000/00001/00010);
+    vsetvli/vsetivli/vsetvl and vmv.v.x/vmv.s.x carry distinct VECTOR
+    function_ids (legacy pipe0 SPECIAL func 00110/00111 and ALU MISC_MV
+    func 01000/00100).  These are canonical end-state distinctions rather
+    than legacy copies.
 
 ## 6. Adjudication resolution status
 
@@ -361,13 +392,15 @@ Still noted / remaining:
 ## 7. Validation performed
 
 - `python3 core/generator/golden_rv64.py --selftest` -> exit 0
-  (180 embedded directed assertions; covers base/M/A/C, role-specific AMO
+  (205 embedded directed assertions; covers base/M/A/C, role-specific AMO
   pieces, LINK_JMP dst suppression, pseudo min/max raw-illegal / AMO_ALU-legal,
   srriw bit25 legal/illegal, pseudo-AUIPC imm=4/2, CSR imm attribute + all six
   CSR sideband cases, G.1 CSR imm src0_vld=0 for all three imm ops + reg-form
   unchanged, G.2 TEMP_INT idx32 normalization on AMO-piece and synthetic-split
   addi vectors + pred field helper + reserved idx33, EXT lsb packing, FENCE
   imm packing, attributes[7]/[8]/[9], HINT/reserved, T-Head customs/memidx/
-  cache/sync, FP/vector gating).
+  cache/sync, FP/vector gating, plus Pass 2b distinctness assertions for
+  c.mv/add, c.li/addi, fmv.h.x/w.x/d.x widths, vsetvli/vsetivli/vsetvl,
+  vmv.v.x/vmv.s.x, c.ebreak/c.add and AUIPC/pseudo-AUIPC).
 - 100k random 32-bit + 100k random 16-bit decodes complete without exception;
   output key set equals `LUOP_LAYOUT + sidebands` exactly.

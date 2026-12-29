@@ -44,9 +44,15 @@
 //                         INT/idx0 while legacy positional decode left that
 //                         source invalid (c.li, c.nop, c.beqz/c.bnez src1).
 //                         Counted per operand field; 32-bit forms are exact.
-//   * map_cmv           : compressed c.mv canonicalized to add rd,x0,rs2:
-//                         legacy positional src0=rs2/src1 invalid maps to
-//                         shadow src1=rs2 + explicit src0=x0 (uop-spec §8).
+//                         Pass 2b c.li->LI/c.mv->MOV fn extensions leave this
+//                         operand canonicalization unchanged.
+//   * map_cmv           : compressed c.mv canonicalized to MOV with the
+//                         add-rd,x0,rs2 operand view: legacy positional
+//                         src0=rs2/src1 invalid maps to shadow src1=rs2 plus
+//                         explicit src0=x0 (uop-spec §8).  The canonical MOV
+//                         function_id distinguishes c.mv from real ADD, but
+//                         legacy operand routing is still positional, so this
+//                         operand equivalence is unchanged (not removable).
 //   * div_vill          : G.8 vill/exception-path divergence: vector-path
 //                         slot where shadow VECTOR-legal differs from legacy
 //                         IR_ILLEGAL.  Counted/exported/printed, NOT an error.

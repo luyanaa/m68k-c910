@@ -212,6 +212,14 @@ def expected_alu(op, length4, op_class, fn, opsz, rmode):
     if length4 and (op & 0x7f) == 0x17:
         return None  # AUIPC
     if op_class == OC["INT_ALU"]:
+        if fn == FN["LI"]:
+            if is_c_li(op, length4):
+                return (0x004000, 0x10)   # LOGIC_CLI
+            return None
+        if fn == FN["MOV"]:
+            if is_c_mv(op, length4):
+                return (0x008000, 0x00)   # MISC_MV
+            return None
         if fn == FN["ADD"]:
             if is_c_li(op, length4):
                 return (0x004000, 0x10)   # LOGIC_CLI

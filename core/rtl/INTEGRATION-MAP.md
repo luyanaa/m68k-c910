@@ -295,11 +295,32 @@ pass1-integration-design §3 and uop-spec §6:
    * `map_x0_explicit`: uop-spec §8 canonical explicit x0 source on
      COMPRESSED instructions only (shadow `srcN_vld=1 INT/idx0` where legacy
      positional decode left that source invalid: c.li, c.nop, c.beqz/c.bnez
-     src1, etc.; 32-bit forms remain exact).
-   * `map_cmv`: compressed `c.mv` canonicalized to `add rd,x0,rs2`: legacy
-     positional `src0=rs2/src1 invalid` maps to shadow `src1=rs2` plus
-     explicit `src0=x0` (`ct_idu_id_decd.v:494-506` legacy positional capture
-     vs uop-spec §8; `ct_idu_id_split_short` not involved).
+     src1, etc.; 32-bit forms remain exact).  Pass 2b keeps this exemption:
+     c.li/c.mv now carry distinct canonical function_ids (`LI`/`MOV`) but
+     their operand canonicalization (explicit x0 valid) is unchanged.  In
+     particular the c.mv exemption below remains a pure operand-routing
+     equivalence, not a canonical-collision suppression.
+   * `map_cmv`: compressed `c.mv` canonicalized to `MOV` with the `add
+     rd,x0,rs2` operand view: legacy positional `src0=rs2/src1 invalid` maps
+     to shadow `src1=rs2` plus explicit `src0=x0` (`ct_idu_id_decd.v:494-506`
+     legacy positional capture vs uop-spec §8; `ct_idu_id_split_short` not
+     involved).  The Pass 2b `MOV` function_id distinction removes the
+     c.mv-vs-add canonical collision, but does not change legacy positional
+     operand routing, so this exemption is unchanged (not removable).
+   * **Pass 2b canonical-extension review**: `c.mv`/`c.li` now emit
+     `INT_ALU/MOV`/`LI`, `fmv.h.x`/`fmv.w.x`/`fmv.d.x` carry distinct FP
+     `operand_size` B16/B32/B64, and `vsetvli`/`vsetivli`/`vsetvl`/
+     `vmv.v.x`/`vmv.s.x` emit distinct VECTOR function_ids.  The monitor
+     compares only op_class (INST_TYPE whitelist) and operand fields, not
+     `function_id`/`operand_size`, so the new distinctions do not alter
+     monitor counters and no exemption is narrowed/removed by this lane;
+     `exc_class_vec`, `exc_fp_src`, `exc_vec_src`, `map_cmv`,
+     `map_x0_explicit` all remain required for the same reasons.  The Pack/
+     Monitor op_class for these forms is unchanged (INT_ALU/FP/VECTOR), so
+     class whitelist behavior is unchanged.  P2X payload projection is
+     bit-identical: none of these forms is BRANCH, and `ct_idu_uop_p2map`
+     consumes only BRANCH op_class (all new function_ids/operand sizes never
+     reach pipe2; exhaustive p2map/mutation suites unchanged).
    * CSR imm forms: **no exemption needed / exact vld rule**.  Legacy
      `ct_idu_id_fence.v:375-402` sets `IR_SRC0_VLD = csrr` (0 for
      csrrwi/csrrsi/csrrci) while still carrying the zimm bits in

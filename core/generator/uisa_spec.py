@@ -6,6 +6,20 @@
 # Pass 1 scope: scalar RV64IMAC + T-Head custom + compressed + legacy
 # pseudo-opcodes. FP/vector execution functions are UNSUPPORTED in Pass 1
 # (ext_func reserved, must carry zero).
+#
+# Pass 2b canonical-extension lane (2026-12-29): canonical encodings must keep
+# semantically distinct single-uop forms distinguishable from 32-bit ISA
+# equivalents. Allocations documented here:
+#   * INT_ALU/MOV   : c.mv register move (distinct from ADD x0+rs2)
+#   * INT_ALU/LI    : c.li immediate materialization (distinct from ADDI x0+imm)
+#   * FP operand_size: fmv.h.x/fmv.w.x/fmv.d.x carry B16/B32/B64 respectively
+#     (distinct FP widths; other FP/VECTOR stub forms keep the B8 zero default)
+#   * VECTOR/VSETVLI, VSETIVLI, VSETVL, VMV_V_X, VMV_S_X: distinct vector-config
+#     and vector-move operations (previously collapsed to VECTOR fn=0)
+# Existing canonical distinctions verified in this lane:
+#   * AUIPC vs pseudo-AUIPC: ADD + pc_src=1; AUIPC always has imm[11:0]==0
+#     (U-type already shifted), pseudo-AUIPC has imm=2 or 4.
+#   * c.ebreak vs c.add: SYSTEM/EBREAK vs INT_ALU/ADD.
 
 # ---------------------------------------------------------------------------
 # reg_class[3:0]
@@ -61,7 +75,7 @@ OP_CLASS_W = 5
 FN = {
     # INT_ALU (0x00-0x1F)
     "ADD":      0x00, "SUB": 0x01, "SLT": 0x02, "SLTU": 0x03,
-    "AND":      0x04, "OR":  0x05, "XOR":  0x06, "MOV":  0x07,
+    "AND":      0x04, "OR":  0x05, "XOR":  0x06, "MOV":  0x07,  # MOV: c.mv register move
     "LUI":      0x08,  # immediate materialization (imm already shifted)
     "MAX":      0x09, "MAXU": 0x0A, "MIN": 0x0B, "MINU": 0x0C,
     "ADDSL":    0x0D,  # T-Head: rd = rs1 + (rs2 << imm2)
@@ -72,6 +86,7 @@ FN = {
     "MVNEZ":    0x12, "MVEQZ": 0x13,  # T-Head conditional moves (2-src+predicate-free form)
     "SWAP":     0x14,  # exchange (atomic swap ALU semantics; x86 xchg/m68k exg family)
     "FF0":      0x15,  # find first zero
+    "LI":       0x16,  # compressed c.li immediate materialization (distinct from ADDI x0+imm)
     # INT_SHIFT (0x20-0x2F)
     "LSL": 0x20, "LSR": 0x21, "ASR": 0x22, "ROTR": 0x23,
     # BITFIELD (0x30-0x3F)
@@ -107,6 +122,13 @@ FN = {
     "ECALL":  0xD0, "EBREAK": 0xD1, "MRET": 0xD2, "SRET": 0xD3,
     "WFI":    0xD4,
     "CSR_RW": 0xD5, "CSR_RS": 0xD6, "CSR_RC": 0xD7,  # csr addr in imm[11:0]
+    # VECTOR (0xE0-0xEF) — canonical sub-operations within the VECTOR class.
+    # Generic vector opcodes (not listed) keep function_id=0 (UNSUPPORTED stub).
+    "VSETVLI":  0xE0,  # vsetvli  (OP-V funct3=111, op[31]=0)
+    "VSETIVLI": 0xE1,  # vsetivli (OP-V funct3=111, op[31:30]=11)
+    "VSETVL":   0xE2,  # vsetvl   (OP-V funct3=111, op[31:25]=1000000)
+    "VMV_V_X":  0xE3,  # vmv.v.x  (OP-V funct3=100, op[31:25]=0101111)
+    "VMV_S_X":  0xE4,  # vmv.s.x  (OP-V funct3=110, op[31:25]=0011011)
     # ILLEGAL
     "ILLEGAL_OP": 0xFF,
 }
@@ -151,6 +173,9 @@ EXC_CLASS = {
 
 # ---------------------------------------------------------------------------
 # operand_size[3:0] / result_mode[3:0] / imm_kind[1:0]
+# Canonical width distinction: fmv.h.x/fmv.w.x/fmv.d.x emit B16/B32/B64 as
+# their operand_size; all other unsupported FP/VECTOR forms keep the B8
+# zero-default (adjudication E.4).
 # ---------------------------------------------------------------------------
 OPERAND_SIZE = {
     "B8": 0, "B16": 1, "B32": 2, "B64": 3,

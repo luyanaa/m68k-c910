@@ -128,10 +128,20 @@ wire fp0_sel = (slot_opcode[6:0] == 7'b1010011);
 wire fp1_sel = ({slot_opcode[6:4], slot_opcode[1:0]} == 5'b10011);
 wire fp_sel  = fp0_sel || fp1_sel;
 // vsetvli/vsetivli/vsetvl config encodings (exempt from vill illegalization, F.5)
-wire is_vec_cfg = (slot_opcode[14:12] == 3'b111) &&
-                  ((slot_opcode[31] == 1'b0) ||
-                   (slot_opcode[31:30] == 2'b11) ||
-                   (slot_opcode[31:25] == 7'b1000000));
+wire vec_cfg_vsetvli  = (slot_opcode[14:12] == 3'b111) &&
+                        (slot_opcode[31] == 1'b0);
+wire vec_cfg_vsetivli = (slot_opcode[14:12] == 3'b111) &&
+                        (slot_opcode[31:30] == 2'b11);
+wire vec_cfg_vsetvl   = (slot_opcode[14:12] == 3'b111) &&
+                        (slot_opcode[31:25] == 7'b1000000);
+wire is_vec_cfg = vec_cfg_vsetvli || vec_cfg_vsetivli || vec_cfg_vsetvl;
+
+// fmv.f.x (fmv.h.x/fmv.w.x/fmv.d.x) width-carrying FP forms: canonical
+// operand_size distinguishes B16/B32/B64 (Pass 2b canonical extension).
+wire fp_fmv_fx = fp0_sel && (slot_opcode[31:27] == 5'b11110) &&
+                 (slot_opcode[14:12] == 3'b000) &&
+                 (slot_opcode[24:20] == 5'd0) &&
+                 (slot_opcode[26:25] != 2'b11);
 
 function fp0_legal;
   input [31:0] opc;
@@ -436,7 +446,7 @@ always @* begin
       10'b010???_??01: begin // c.li
         v_illegal = 1'b0;
         v_op_class = `UISA_OC_INT_ALU;
-        v_fn       = `UISA_FN_ADD;
+        v_fn       = `UISA_FN_LI;
         v_s0_cls   = `UISA_RC_INT; v_s0_idx = 6'd0; v_s0_vld = 1'b1; // x0 explicit
         v_d_cls    = `UISA_RC_INT; v_d_idx  = {1'b0, crd5}; v_d_vld = (crd5 != 5'd0);
         v_imm      = cimm6_sext;
@@ -632,10 +642,10 @@ always @* begin
               v_cf = `UISA_CF_INDIRECT_BR;
             end
           end
-        end else begin // c.mv = add rd, x0, rs2
+        end else begin // c.mv = move rd, rs2 (canonical MOV; x0+rs2 operands)
           v_illegal = 1'b0;
           v_op_class = `UISA_OC_INT_ALU;
-          v_fn       = `UISA_FN_ADD;
+          v_fn       = `UISA_FN_MOV;
           v_s0_cls   = `UISA_RC_INT; v_s0_idx = 6'd0; v_s0_vld = 1'b1;
           v_s1_cls   = `UISA_RC_INT; v_s1_idx = {1'b0, crs2_5}; v_s1_vld = 1'b1;
           v_d_cls    = `UISA_RC_INT; v_d_idx  = {1'b0, crd5}; v_d_vld = (crd5 != 5'd0);
@@ -714,6 +724,14 @@ always @* begin
       v_ext      = 16'd0;
       v_attrs    = 12'h080; // UNSUPPORTED
       v_opsz     = `UISA_OS_B64;
+      if (fp_fmv_fx) begin
+        case (slot_opcode[26:25])
+          2'b10:   v_opsz = `UISA_OS_B16; // fmv.h.x
+          2'b00:   v_opsz = `UISA_OS_B32; // fmv.w.x
+          2'b01:   v_opsz = `UISA_OS_B64; // fmv.d.x
+          default: v_opsz = `UISA_OS_B64;
+        endcase
+      end
     end
   end
   else begin
@@ -1692,9 +1710,19 @@ always @* begin
         if ((cp0_idu_vill == 1'b0) || is_vec_cfg) begin
           v_illegal = 1'b0;
           v_op_class = `UISA_OC_VECTOR;
-          v_fn       = 8'd0;
           v_ext      = 16'd0;
           v_attrs    = 12'h080;
+          if (vec_cfg_vsetvli)       v_fn = `UISA_FN_VSETVLI;
+          else if (vec_cfg_vsetivli) v_fn = `UISA_FN_VSETIVLI;
+          else if (vec_cfg_vsetvl)   v_fn = `UISA_FN_VSETVL;
+          else if ((slot_opcode[14:12] == 3'b100) &&
+                   (slot_opcode[31:25] == 7'b0101111))
+            v_fn = `UISA_FN_VMV_V_X;
+          else if ((slot_opcode[14:12] == 3'b110) &&
+                   (slot_opcode[31:25] == 7'b0011011))
+            v_fn = `UISA_FN_VMV_S_X;
+          else
+            v_fn = 8'd0;
         end
       end
       default: begin
@@ -1705,8 +1733,11 @@ always @* begin
 
   // zero-value default for meaningless operand_size (adjudication 2026-12-29):
   // BARRIER / FP / VECTOR-unsupported / SYSTEM non-CSR carry no data-operand
-  // width; CSR forms and branches keep machine width B64.
-  if ((v_op_class == `UISA_OC_BARRIER) || (v_op_class == `UISA_OC_FP) ||
+  // width; CSR forms and branches keep machine width B64.  Canonical extension:
+  // fmv.h.x/fmv.w.x/fmv.d.x (fp_fmv_fx) are width-distinct FP moves and keep
+  // their B16/B32/B64 operand_size instead of the B8 zero default.
+  if ((v_op_class == `UISA_OC_BARRIER) ||
+      ((v_op_class == `UISA_OC_FP) && !fp_fmv_fx) ||
       (v_op_class == `UISA_OC_VECTOR) ||
       ((v_op_class == `UISA_OC_SYSTEM) &&
        (v_fn != `UISA_FN_CSR_RW) && (v_fn != `UISA_FN_CSR_RS) &&

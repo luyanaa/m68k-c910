@@ -350,36 +350,78 @@ def _fp_legal(op, ctx):
     return True
 
 
-def _make_fp(inst_len):
+def _fp_fmv_operand_size(op):
+    """Canonical fp width for fmv.h.x / fmv.w.x / fmv.d.x (OP-FP fmv.f.x).
+
+    Returns the OPERAND_SIZE value B16/B32/B64 for the three width-distinct
+    move-to-FP forms; returns None for every other FP encoding.  Pass 1
+    otherwise leaves FP operand_size at the B8 zero default (adjudication E.4);
+    these three forms are semantically width-distinct (collision class 3), so
+    operand_size carries the FP format width.
+    """
+    if (op & 0x7F) != 0x53:          # OP-FP
+        return None
+    if ((op >> 27) & 0x1F) != 0b11110:   # funct5 = fmv.f.x
+        return None
+    if ((op >> 12) & 7) != 0 or ((op >> 20) & 0x1F) != 0:
+        return None                   # funct3=0, rs2=0
+    fmt = (op >> 25) & 3
+    return {
+        2: OPERAND_SIZE["B16"],       # H / half
+        0: OPERAND_SIZE["B32"],       # W / single
+        1: OPERAND_SIZE["B64"],       # D / double
+    }.get(fmt)
+
+
+def _make_fp(inst_len, op=None):
     d = _blank(inst_len, legal=True)
     d["op_class"] = OP_CLASS["FP"]
     d["function_id"] = 0
     d["ext_func"] = 0
     d["attributes"] = ATTR_UNSUPPORTED
+    if op is not None:
+        fmv_opsz = _fp_fmv_operand_size(op)
+        if fmv_opsz is not None:
+            d["operand_size"] = fmv_opsz
     return d
 
 
-def _make_vec(inst_len):
+def _make_vec(inst_len, fn=None):
     d = _blank(inst_len, legal=True)
     d["op_class"] = OP_CLASS["VECTOR"]
-    d["function_id"] = 0
+    d["function_id"] = FN[fn] if fn else 0
     d["ext_func"] = 0
     d["attributes"] = ATTR_UNSUPPORTED
     return d
 
 
-def _vec_cfg(op):
-    """True if OP-V word is a vset* configuration instruction."""
+def _vec_cfg_fn(op):
+    """Return canonical FN name if OP-V word is a vset* config instruction."""
     funct3 = (op >> 12) & 7
     if funct3 != 7:
-        return False
+        return None
     if (op >> 31) & 1 == 0:                      # vsetvli (bit31=0)
-        return True
+        return "VSETVLI"
     if ((op >> 30) & 3) == 3:                    # vsetivli
-        return True
+        return "VSETIVLI"
     if ((op >> 25) & 0x7F) == 0b1000000:         # vsetvl
-        return True
-    return False
+        return "VSETVL"
+    return None
+
+
+def _vec_cfg(op):
+    """True if OP-V word is a vset* configuration instruction."""
+    return _vec_cfg_fn(op) is not None
+
+
+def _vec_move_fn(op):
+    """Return canonical FN name for vmv.v.x / vmv.s.x, else None."""
+    funct3 = (op >> 12) & 7
+    if funct3 == 0b100 and ((op >> 25) & 0x7F) == 0b0101111:
+        return "VMV_V_X"
+    if funct3 == 0b110 and ((op >> 25) & 0x7F) == 0b0011011:
+        return "VMV_S_X"
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -617,7 +659,7 @@ def _decode_custom(op, ctx, inst_len):
             return _illegal(inst_len)
         if int(ctx.get("fs", 0)) == 0:
             return _illegal(inst_len)
-        return _make_fp(inst_len)
+        return _make_fp(inst_len, op)
 
     return _illegal(inst_len)
 
@@ -1121,7 +1163,7 @@ def _decode32(op, ctx, inst_len, role=ROLE_NORMAL):
     # ---- OP-FP / FMA ----
     if opc == 0x53 or opc in (0x43, 0x47, 0x4B, 0x4F):
         if _fp_legal(op, ctx):
-            return _make_fp(inst_len)
+            return _make_fp(inst_len, op)
         return _illegal(inst_len)
 
     # ---- FP/vector load/store opcodes ----
@@ -1130,7 +1172,7 @@ def _decode32(op, ctx, inst_len, role=ROLE_NORMAL):
             # scalar FP load/store (flh/flw/fld/fsh/fsw/fsd)
             if int(ctx.get("fs", 0)) == 0:
                 return _illegal(inst_len)
-            return _make_fp(inst_len)
+            return _make_fp(inst_len, op)
         if funct3 in (0, 5, 6, 7):
             # vector load/store
             if bool(ctx.get("vill", False)):
@@ -1140,10 +1182,11 @@ def _decode32(op, ctx, inst_len, role=ROLE_NORMAL):
 
     # ---- OP-V ----
     if opc == 0x57:
-        is_cfg = _vec_cfg(op)
-        if bool(ctx.get("vill", False)) and not is_cfg:
+        cfg_fn = _vec_cfg_fn(op)
+        if bool(ctx.get("vill", False)) and cfg_fn is None:
             return _illegal(inst_len)
-        return _make_vec(inst_len)
+        fn = cfg_fn if cfg_fn is not None else _vec_move_fn(op)
+        return _make_vec(inst_len, fn)
 
     # ---- custom-0 T-Head ----
     if opc == 0x0B:
@@ -1268,7 +1311,10 @@ def _decode16(op, ctx, role=ROLE_NORMAL):
             return dec32(_enc_i(imm & 0xFFF, rd, 0, rd, 0x1B))
         if funct3 == 2:  # c.li (rd=0 hint)
             imm = _sext((((op >> 12) & 1) << 5) | ((op >> 2) & 0x1F), 6)
-            return dec32(_enc_i(imm & 0xFFF, 0, 0, rd, 0x13))
+            d = dec32(_enc_i(imm & 0xFFF, 0, 0, rd, 0x13))
+            # c.li canonical LI (distinct from addi rd,x0,imm)
+            d["function_id"] = FN["LI"]
+            return d
         if funct3 == 3:  # c.addi16sp (rd=2) / c.lui
             if rd == 2:
                 imm10 = (((op >> 12) & 1) << 9) | (((op >> 3) & 3) << 7) | \
@@ -1366,8 +1412,10 @@ def _decode16(op, ctx, role=ROLE_NORMAL):
                     if rd == 0:
                         return illegal()
                     return dec32(_enc_i(0, rd, 0, 0, 0x67))  # jalr x0,0(rd)
-                # c.mv rd, rs2 -> add rd, x0, rs2
-                return dec32(_enc_r(0, rs2c, 0, 0, rd, 0x33))
+                # c.mv rd, rs2 -> canonical MOV (operands still x0 + rs2)
+                d = dec32(_enc_r(0, rs2c, 0, 0, rd, 0x33))
+                d["function_id"] = FN["MOV"]
+                return d
             else:
                 if rs2c == 0:
                     if rd == 0:  # c.ebreak
@@ -1821,10 +1869,24 @@ def _selftest():
     expect(0x2005, False, ok_ctx,
            op_class=OP_CLASS["ILLEGAL"], exc_class=EXC_CLASS["ILLEGAL"],
            exc_vld=1, inst_len=2)
-    # c.li x5,-1
+    # c.li x5,-1 -> canonical LI (distinct from addi x5,x0,-1)
     expect(0x52fd, False, ok_ctx,
-           function_id=FN["ADD"], src0_idx=0, src0_vld=1,
+           function_id=FN["LI"], src0_idx=0, src0_vld=1,
            dst_idx=5, dst_vld=1, imm=0xffffffff, inst_len=2)
+    # addi x5,x0,-1 stays ADD
+    expect(0xfff00293, True, ok_ctx,
+           op_class=OP_CLASS["INT_ALU"], function_id=FN["ADD"],
+           src0_idx=0, src0_vld=1, dst_idx=5, dst_vld=1, imm=0xffffffff)
+    # c.mv x1,x2 -> canonical MOV (operands x0/rs2 preserved)
+    expect(0x808a, False, ok_ctx,
+           op_class=OP_CLASS["INT_ALU"], function_id=FN["MOV"],
+           src0_idx=0, src0_vld=1, src1_idx=2, src1_vld=1,
+           dst_idx=1, dst_vld=1, inst_len=2)
+    # add x1,x0,x2 stays ADD
+    expect(0x002000b3, True, ok_ctx,
+           op_class=OP_CLASS["INT_ALU"], function_id=FN["ADD"],
+           src0_idx=0, src0_vld=1, src1_idx=2, src1_vld=1,
+           dst_idx=1, dst_vld=1)
     # c.lui x5, 1
     expect(0x6285, False, ok_ctx,
            function_id=FN["LUI"], imm=0x1000, dst_idx=5, dst_vld=1)
@@ -1871,7 +1933,13 @@ def _selftest():
            src0_idx=5, dst_idx=1, dst_vld=1, pc_src=1, inst_len=2)
     # c.ebreak
     expect(0x9002, False, ok_ctx,
-           function_id=FN["EBREAK"], exc_class=EXC_CLASS["EBREAK"], exc_vld=1)
+           op_class=OP_CLASS["SYSTEM"], function_id=FN["EBREAK"],
+           exc_class=EXC_CLASS["EBREAK"], exc_vld=1)
+    # c.add x1,x2 (distinct from c.ebreak)
+    expect(0x908a, False, ok_ctx,
+           op_class=OP_CLASS["INT_ALU"], function_id=FN["ADD"],
+           src0_idx=1, src0_vld=1, src1_idx=2, src1_vld=1,
+           dst_idx=1, dst_vld=1, inst_len=2)
     # c.jr x0 illegal
     expect(0x8002, False, ok_ctx,
            op_class=OP_CLASS["ILLEGAL"], exc_vld=1, inst_len=2)
@@ -2059,10 +2127,45 @@ def _selftest():
            attributes=ATTR_UNSUPPORTED, exc_vld=0)
     expect(vadd, True, {"fs": 0, "frm": 0, "vill": True, "cskyee": False},
            op_class=OP_CLASS["ILLEGAL"], exc_vld=1)
-    # vsetvli is legal even when vill=1
+    # vsetvli is legal even when vill=1; canonical VECTOR fn=VSETVLI
     vsetvli = (1 << 20) | (0b111 << 12) | (1 << 7) | 0x57  # bit31=0, funct3=111
     expect(vsetvli, True, {"fs": 0, "frm": 0, "vill": True, "cskyee": False},
-           op_class=OP_CLASS["VECTOR"], attributes=ATTR_UNSUPPORTED, exc_vld=0)
+           op_class=OP_CLASS["VECTOR"], function_id=FN["VSETVLI"],
+           attributes=ATTR_UNSUPPORTED, exc_vld=0)
+    # vsetivli / vsetvl distinct VECTOR function_ids (legal under vill=1)
+    vsetivli = 0xc0007057
+    expect(vsetivli, True, {"fs": 0, "frm": 0, "vill": True, "cskyee": False},
+           op_class=OP_CLASS["VECTOR"], function_id=FN["VSETIVLI"],
+           attributes=ATTR_UNSUPPORTED, exc_vld=0)
+    vsetvl = 0x80007057
+    expect(vsetvl, True, {"fs": 0, "frm": 0, "vill": True, "cskyee": False},
+           op_class=OP_CLASS["VECTOR"], function_id=FN["VSETVL"],
+           attributes=ATTR_UNSUPPORTED, exc_vld=0)
+    # vmv.v.x vs vmv.s.x distinct VECTOR moves (legal with vill=0)
+    vmv_vx = (0b0101111 << 25) | (1 << 15) | (0b100 << 12) | (1 << 7) | 0x57
+    expect(vmv_vx, True, {"fs": 0, "frm": 0, "vill": False, "cskyee": False},
+           op_class=OP_CLASS["VECTOR"], function_id=FN["VMV_V_X"],
+           attributes=ATTR_UNSUPPORTED, exc_vld=0)
+    vmv_sx = (0b0011011 << 25) | (2 << 20) | (0b110 << 12) | (1 << 7) | 0x57
+    expect(vmv_sx, True, {"fs": 0, "frm": 0, "vill": False, "cskyee": False},
+           op_class=OP_CLASS["VECTOR"], function_id=FN["VMV_S_X"],
+           attributes=ATTR_UNSUPPORTED, exc_vld=0)
+    # fmv.h.x / fmv.w.x / fmv.d.x carry distinct FP widths in operand_size
+    fmv_h = (0b1111010 << 25) | (2 << 15) | (0 << 12) | (5 << 7) | 0x53
+    fmv_w = (0b1111000 << 25) | (2 << 15) | (0 << 12) | (5 << 7) | 0x53
+    fmv_d = (0b1111001 << 25) | (2 << 15) | (0 << 12) | (5 << 7) | 0x53
+    expect(fmv_h, True, ok_ctx,
+           op_class=OP_CLASS["FP"], function_id=0, ext_func=0,
+           attributes=ATTR_UNSUPPORTED, exc_vld=0,
+           operand_size=OPERAND_SIZE["B16"])
+    expect(fmv_w, True, ok_ctx,
+           op_class=OP_CLASS["FP"], function_id=0, ext_func=0,
+           attributes=ATTR_UNSUPPORTED, exc_vld=0,
+           operand_size=OPERAND_SIZE["B32"])
+    expect(fmv_d, True, ok_ctx,
+           op_class=OP_CLASS["FP"], function_id=0, ext_func=0,
+           attributes=ATTR_UNSUPPORTED, exc_vld=0,
+           operand_size=OPERAND_SIZE["B64"])
     # vector load (opcode 0x07 funct3=000) vill gating
     vld = (1 << 7) | 0x07
     expect(vld, True, {"fs": 0, "frm": 0, "vill": False, "cskyee": False},
@@ -2274,6 +2377,51 @@ def _selftest():
             d_pred["pred_dst_class"] == REG_CLASS["TEMP_INT"] and
             d_pred["pred_dst_idx"] == 0):
         raise AssertionError("pred TEMP_INT normalization failed: %r" % d_pred)
+    cases += 1
+
+    # ---- Pass 2b canonical-extension distinctness evidence ----
+    d_cmv = decode(0x808a, False, ok_ctx)
+    d_add = decode(0x002000b3, True, ok_ctx)
+    d_cli = decode(0x52fd, False, ok_ctx)
+    d_addi = decode(0xfff00293, True, ok_ctx)
+    d_fmv_h = decode(fmv_h, True, ok_ctx)
+    d_fmv_w = decode(fmv_w, True, ok_ctx)
+    d_fmv_d = decode(fmv_d, True, ok_ctx)
+    d_vsetvli = decode(vsetvli, True, ok_ctx)
+    d_vsetivli = decode(vsetivli, True, ok_ctx)
+    d_vsetvl = decode(vsetvl, True, ok_ctx)
+    d_vmv_vx = decode(vmv_vx, True, {"vill": False})
+    d_vmv_sx = decode(vmv_sx, True, {"vill": False})
+    d_cebreak = decode(0x9002, False, ok_ctx)
+    d_cadd = decode(0x908a, False, ok_ctx)
+    d_auipc = decode(0x00001297, True, ok_ctx)
+    d_pseudoa = decode(0xffc0009f, True, ok_ctx)
+    distinct_pairs = (
+        ("c.mv vs add", d_cmv, d_add, "function_id"),
+        ("c.li vs addi", d_cli, d_addi, "function_id"),
+        ("fmv.h.x vs fmv.w.x", d_fmv_h, d_fmv_w, "operand_size"),
+        ("fmv.w.x vs fmv.d.x", d_fmv_w, d_fmv_d, "operand_size"),
+        ("fmv.h.x vs fmv.d.x", d_fmv_h, d_fmv_d, "operand_size"),
+        ("vsetvli vs vsetivli", d_vsetvli, d_vsetivli, "function_id"),
+        ("vsetvli vs vsetvl", d_vsetvli, d_vsetvl, "function_id"),
+        ("vsetivli vs vsetvl", d_vsetivli, d_vsetvl, "function_id"),
+        ("vmv.v.x vs vmv.s.x", d_vmv_vx, d_vmv_sx, "function_id"),
+        ("vsetvli vs vmv.v.x", d_vsetvli, d_vmv_vx, "function_id"),
+        ("c.ebreak vs c.add", d_cebreak, d_cadd, "op_class"),
+        ("auipc vs pseudo-auipc", d_auipc, d_pseudoa, "imm"),
+    )
+    for label, da, db, field in distinct_pairs:
+        if da[field] == db[field]:
+            raise AssertionError(
+                "canonical distinction failed for %s on field %s: %r == %r" %
+                (label, field, da[field], db[field]))
+        cases += 1
+    # AUIPC vs pseudo-AUIPC derivability: AUIPC imm[11:0]==0, pseudo imm=2/4
+    if (d_auipc["imm"] & 0xFFF) != 0 or d_pseudoa["imm"] not in (2, 4):
+        raise AssertionError("AUIPC/pseudo-AUIPC imm derivation broken")
+    cases += 1
+    if d_cmv["src0_idx"] != 0 or d_cmv["src1_idx"] != 2:
+        raise AssertionError("c.mv operand normalization changed")
     cases += 1
 
     print("golden_rv64 selftest: %d cases PASS" % cases)

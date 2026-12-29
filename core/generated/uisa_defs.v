@@ -59,6 +59,7 @@
 `define UISA_FN_MVEQZ                19
 `define UISA_FN_SWAP                 20
 `define UISA_FN_FF0                  21
+`define UISA_FN_LI                   22
 `define UISA_FN_LSL                  32
 `define UISA_FN_LSR                  33
 `define UISA_FN_ASR                  34
@@ -105,6 +106,11 @@
 `define UISA_FN_CSR_RW               213
 `define UISA_FN_CSR_RS               214
 `define UISA_FN_CSR_RC               215
+`define UISA_FN_VSETVLI              224
+`define UISA_FN_VSETIVLI             225
+`define UISA_FN_VSETVL               226
+`define UISA_FN_VMV_V_X              227
+`define UISA_FN_VMV_S_X              228
 `define UISA_FN_ILLEGAL_OP           255
 
 // ---- condition codes (attributes[3:0] for BRCC) ----
