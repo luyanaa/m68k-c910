@@ -1,0 +1,3 @@
+.bundle
+    cmp.lt.d @0, r1, r2
+.end

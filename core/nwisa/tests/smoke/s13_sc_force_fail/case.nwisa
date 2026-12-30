@@ -1,0 +1,6 @@
+# s13: SC failure path via sc_force_fail test hook (no memory write, rd=1)
+.bundle
+    lr.d r1, [r10]
+;;
+    sc.d r2, r11, [r10]
+.end

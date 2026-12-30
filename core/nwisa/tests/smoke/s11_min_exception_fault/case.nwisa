@@ -1,0 +1,7 @@
+# s11: minimal fault exception; earlier store in same bundle rolled back
+.bundle
+    add.d r1, r0, 5
+;;
+    st.d r1, [r2+0]
+    ld.d r3, [r2+8]
+.end

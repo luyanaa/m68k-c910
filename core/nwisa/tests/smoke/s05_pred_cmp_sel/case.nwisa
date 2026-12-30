@@ -1,0 +1,38 @@
+# s05: cmp all 10 conditions, predicate logic, sel, guards true/false, !sugar
+.bundle
+    li r1, -5
+    li r2, 3
+;;
+    cmp.eq.d p2, r1, r2
+    cmp.ne.d p4, r1, r2
+    cmp.lt.d p6, r1, r2
+    cmp.le.d p8, r1, r2
+    cmp.gt.d p10, r1, r2
+    cmp.ge.d p12, r1, r2
+    cmp.ltu.d p14, r1, r2
+    cmp.leu.d p16, r1, r2
+    cmp.gtu.d p18, r1, r2
+    cmp.geu.d p20, r1, r2
+    cmp.lt.w p28, r1, r2
+.end
+.bundle
+    pand p22, p6, p4
+    por p23, p10, p12
+    pxor p24, p2, p4
+    pnot p25, p2
+    pmov p26, p6
+;;
+    sel.d r3, p6, r1, r2
+    sel.d r4, p2, r1, r2
+    sel.d r5, p0, r1, r2
+;;
+    (p6) add.d r6, r0, 99
+    (p2) add.d r7, r0, 99
+    (p22) add.d r8, r1, r2
+    (!p6) add.d r9, r0, 5
+    (!p2) add.d r10, r0, 5
+.end
+.bundle
+    (p28) mov.d r11, r1
+    (p29) mov.d r12, r2
+.end

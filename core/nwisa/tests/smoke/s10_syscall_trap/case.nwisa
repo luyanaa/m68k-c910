@@ -1,0 +1,7 @@
+# s10: syscall clean bundle commits all effects then traps; return = next entry
+.bundle
+    li r1, 123
+;;
+    add.d r2, r1, r1
+    syscall
+.end

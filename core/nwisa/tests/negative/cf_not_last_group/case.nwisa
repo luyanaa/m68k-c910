@@ -1,0 +1,10 @@
+.bundle
+    nop
+    jmp label
+;;
+    nop
+.end
+label:
+.bundle
+    nop
+.end

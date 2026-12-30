@@ -1,0 +1,4 @@
+.bundle
+    cmp.lt.d p2, r1, r2
+    cmp.eq.d p2, r1, r2
+.end

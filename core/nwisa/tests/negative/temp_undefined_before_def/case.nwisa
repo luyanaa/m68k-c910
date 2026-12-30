@@ -1,0 +1,5 @@
+.bundle
+    add.d r1, @0, @0
+;;
+    li @0, 5
+.end

@@ -1,0 +1,26 @@
+# s07: LR/SC success, full AMO family, .w/.d, .aq/.rl suffixes
+.bundle
+    lr.d r40, [r1]
+;;
+    sc.d r41, r2, [r1]
+;;
+    lr.w r42, [r1]
+;;
+    sc.w r43, r2, [r1]
+;;
+    amoswap.d r44, r2, [r20]
+    amoadd.d r45, r2, [r21]
+    amoand.d r46, r2, [r22]
+    amoor.d r47, r2, [r23]
+    amoxor.d r48, r2, [r24]
+.end
+.bundle
+    amomin.d r49, r2, [r25]
+    amomax.d r50, r2, [r26]
+    amominu.d r51, r2, [r27]
+    amomaxu.d r52, r2, [r28]
+;;
+    amoadd.w r53, r2, [r29]
+    amoswap.w.aq r54, r2, [r30]
+    amoadd.d.rl r55, r2, [r1]
+.end

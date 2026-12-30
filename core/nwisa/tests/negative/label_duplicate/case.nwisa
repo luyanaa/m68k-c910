@@ -1,0 +1,8 @@
+foo:
+.bundle
+    nop
+.end
+foo:
+.bundle
+    nop
+.end

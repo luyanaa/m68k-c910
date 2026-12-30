@@ -1,0 +1,4 @@
+.bundle
+    cmp.lt.d p2, r1, r2
+    pand p3, p0, p0
+.end

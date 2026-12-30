@@ -1,0 +1,31 @@
+# s02: integer ALU / shifts / pseudo neg, mov / li, .d and .w
+.bundle
+    li r1, 0x1234567890abcdef
+    li r2, 0x0f0f0f0f0f0f0f0f
+;;
+    add.d r3, r1, r2
+    sub.d r4, r1, r2
+    and.d r5, r1, r2
+    or.d r6, r1, r2
+    xor.d r7, r1, r2
+;;
+    not.d r8, r1
+    neg.d r9, r2
+    mov.d r10, r1
+.end
+.bundle
+    li r11, -16
+;;
+    sll.d r12, r1, r11
+    srl.d r13, r1, r11
+    sra.d r14, r11, r11
+;;
+    add.w r15, r1, r2
+    sub.w r16, r1, r2
+    and.w r17, r1, r2
+    not.w r18, r1
+;;
+    sll.w r19, r1, r11
+    srl.w r20, r1, r11
+    sra.w r21, r11, r11
+.end

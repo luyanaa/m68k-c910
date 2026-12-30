@@ -1,0 +1,3 @@
+.bundle
+    (p1) sel.d r1, p2, r3, r4
+.end

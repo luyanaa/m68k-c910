@@ -1,0 +1,11 @@
+# s12: @n scope dies at .end; each bundle reuses @0 independently
+.bundle
+    li @0, 11
+;;
+    add.d r1, @0, @0
+.end
+.bundle
+    li @0, 22
+;;
+    add.d r2, @0, @0
+.end

@@ -1,0 +1,13 @@
+# s01: bundle/group structure, @n across ;;, self-RMW, resource hint
+.isa base,p,d
+main:
+.bundle
+    add.d r1, r0, 5
+    add.d r2, r0, 7
+;;
+    add.d @0, r1, r2
+    add.d r3, r1, r2 {rc=2}
+;;
+    mul.d @1, @0, @0
+    add.d r4, @1, r3
+.end

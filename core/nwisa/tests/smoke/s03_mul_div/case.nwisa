@@ -1,0 +1,30 @@
+# s03: multiply/divide family (.d/.w, mulh trio, div/rem variants)
+.bundle
+    li r1, 0x123456789
+    li r2, 0xfffffffffffffff0
+;;
+    mul.d r3, r1, r2
+    mul.w r4, r1, r2
+;;
+    li r5, -7
+    li r6, 3
+;;
+    div.d r7, r5, r6
+    rem.d r8, r5, r6
+;;
+    li r9, -16
+    li r10, 0x7fffffff
+.end
+.bundle
+    div.w r11, r9, r10
+    rem.w r12, r9, r10
+;;
+    divu.d r13, r1, r6
+    remu.d r14, r1, r6
+    divu.w r15, r1, r6
+    remu.w r16, r1, r6
+;;
+    mulh.d r17, r5, r6
+    mulhu.d r18, r5, r6
+    mulhsu.d r19, r5, r6
+.end

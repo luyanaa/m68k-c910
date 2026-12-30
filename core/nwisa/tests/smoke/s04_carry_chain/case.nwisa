@@ -1,0 +1,16 @@
+# s04: explicit carry chain add.c/adc/sub.c/sbc, predicate carriers, cin=p0
+.bundle
+    li r1, -1
+    li r2, 1
+    li r3, 0
+;;
+    add.c r4, p2, r1, r2
+;;
+    adc r5, p3, r3, r3, p2
+    adc r6, p4, r1, r2, p0
+;;
+    sub.c r7, p5, r3, r2
+;;
+    sbc r8, p6, r3, r2, p5
+    sbc r9, p7, r1, r2, p0
+.end

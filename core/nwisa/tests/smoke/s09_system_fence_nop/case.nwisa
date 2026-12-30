@@ -1,0 +1,8 @@
+# s09: system trivial ops fence/ifence/nop
+.bundle
+    fence
+    ifence
+    nop
+;;
+    li r1, 0x2a
+.end

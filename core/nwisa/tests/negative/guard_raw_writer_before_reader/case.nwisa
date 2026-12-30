@@ -1,0 +1,4 @@
+.bundle
+    cmp.lt.d p2, r1, r2
+    (p2) add.d r3, r0, 1
+.end

@@ -1,0 +1,31 @@
+# s08: control flow: guarded true branch, guarded false branch, call/ret, ebreak
+main:
+.bundle
+    li r1, 5
+    li r2, 5
+;;
+    cmp.eq.d p2, r1, r2
+;;
+    (p2) jmp target_a
+.end
+target_a:
+.bundle
+    cmp.ne.d p4, r1, r2
+;;
+    (p4) jmp func
+.end
+.bundle
+    call func
+.end
+after_call:
+.bundle
+    add.d r4, r0, 7
+;;
+    ebreak
+.end
+func:
+.bundle
+    add.d r5, r0, 11
+;;
+    ret
+.end
