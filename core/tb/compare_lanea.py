@@ -463,7 +463,10 @@ def main(argv=None):
         bad_fields = []
         for field in ADAPTER_FIELDS:
             if field in LUOP_COMPARE:
-                av = rv(ad_luop[field])
+                # uISA v0.3 appends fault_slot to logical_uop_t; the frozen
+                # RV64 shadow RTL/JSON (162-bit view) does not emit it and
+                # RV64 invariant fault_slot=0, so absent RTL field == 0.
+                av = rv(ad_luop[field]) if field in ad_luop else 0
             else:
                 av = rv(ad[field])
             gv = rv(g[field]) if isinstance(g[field], str) else g[field]

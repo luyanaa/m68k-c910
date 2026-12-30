@@ -18,11 +18,14 @@ def emit_enum(lines, prefix, table):
         lines.append(f"`define {prefix}_{name:<20s} {val}")
 
 def emit_attr_bits(lines):
-    lines.append("// ---- attributes[11:0] bit positions/masks (P2CX) ----")
+    lines.append("// ---- attributes[15:0] bit positions/masks (P2CX + NWISA v0.3) ----")
     for name, bit in sorted(S.ATTR_BITS.items(), key=lambda kv: (kv[1], kv[0])):
         mask = 1 << bit
         lines.append(f"`define UISA_ATTR_BIT_{name:<18s} {bit}")
-        lines.append(f"`define UISA_ATTR_{name:<22s} 12'h{mask:03x}")
+        if bit < 12:
+            lines.append(f"`define UISA_ATTR_{name:<22s} 12'h{mask:03x}")
+        else:
+            lines.append(f"`define UISA_ATTR_{name:<22s} 16'h{mask:04x}")
 
 def emit_layout(lines, tag, layout, total):
     lines.append(f"`define {tag}_WIDTH{'':14s} {total}")
@@ -33,6 +36,64 @@ def emit_layout(lines, tag, layout, total):
         lines.append(f"`define {mname}_HI{'':20s} {hi}")
         lines.append(f"`define {mname}_LO{'':20s} {off}")
         lines.append(f"`define {mname}_W{'':21s} {w}")
+
+def emit_isa_meta(lines):
+    lines.append("// ---- isa_meta_ref[7:0] side-table (NWISA contract §6.11) ----")
+    lines.append("// ref=0 reserved invalid (RV64 compatible); valid refs 1..255")
+    lines.append("// core record fields are frozen; packing order is LSB-first "
+                 "[D0-FREE]")
+    lines.append("// raw byte sidecar: 512-bit (<=64 B bundle), same ref")
+    for name, val in (
+            ("REF_W", S.ISA_META_REF_W),
+            ("REF_INVALID", S.ISA_META_REF_INVALID),
+            ("REF_MIN_VALID", S.ISA_META_REF_MIN_VALID),
+            ("REF_MAX_VALID", S.ISA_META_REF_MAX_VALID),
+            ("SIDECAR_BYTES", S.ISA_META_SIDECAR_BYTES),
+            ("SIDECAR_RAW_BITS", S.ISA_META_SIDECAR_RAW_BITS)):
+        lines.append(f"`define UISA_ISA_META_{name:<22s} {val}")
+    lines.append(f"`define UISA_ISA_META_CORE_WIDTH{'':8s} "
+                 f"{S.ISA_META_CORE_WIDTH}")
+    for name, (off, w) in S.ISA_META_CORE_LAYOUT.items():
+        hi = off + w - 1
+        mname = f"UISA_ISA_META_{name.upper()}"
+        lines.append(f"`define {mname:<34s} {hi}:{off}")
+        lines.append(f"`define {mname}_LO{'':25s} {off}")
+        lines.append(f"`define {mname}_W{'':26s} {w}")
+
+def emit_profiles(lines):
+    """Emit logical_uop/macro_t layouts with profile gating.
+
+    * UISA_SHADOW: frozen RV64 v0.2 layouts (162/47) for legacy shadow RTL and
+      the Pass-2 P2X/P2BX/P2C/P2D overlay projections.  Selected first so
+      every 2d build sees the exact pre-v0.3 slices (nil-interaction).
+    * UISA_NWISA_PROFILE: NWISA v0.3 profile (IMM_W=64, 202-bit luop, 49-bit
+      macro_t).
+    * default: RV64 v0.3 profile (IMM_W=32, 170-bit luop, 49-bit macro_t).
+    """
+    lines.append("// ---- logical_uop_t / macro_t layouts (LSB-first packing) ----")
+    lines.append("// Profiles: UISA_SHADOW=frozen RV64 v0.2 views (162/47);")
+    lines.append("//           UISA_NWISA_PROFILE=NWISA v0.3 (202/49);")
+    lines.append("//           default=RV64 v0.3 (170/49). See uisa_spec.py.")
+    lines.append("`ifdef UISA_SHADOW")
+    lines.append("// frozen RV64 v0.2 compatibility view (legacy shadow RTL, "
+                 "Pass-2 overlays)")
+    emit_layout(lines, "UISA_LUOP", S.LUOP_LAYOUT_V02, S.LUOP_WIDTH_V02)
+    lines.append("")
+    emit_layout(lines, "UISA_MACRO", S.MACRO_LAYOUT_V02, S.MACRO_WIDTH_V02)
+    lines.append("`else")
+    lines.append("`ifdef UISA_NWISA_PROFILE")
+    lines.append("// NWISA v0.3 profile: IMM_W=64")
+    emit_layout(lines, "UISA_LUOP", S.LUOP_LAYOUT_NWISA,
+                S.LUOP_WIDTH_NWISA)
+    lines.append("")
+    emit_layout(lines, "UISA_MACRO", S.MACRO_LAYOUT, S.MACRO_WIDTH)
+    lines.append("`else")
+    lines.append("// RV64 v0.3 default profile: IMM_W=32")
+    emit_layout(lines, "UISA_LUOP", S.LUOP_LAYOUT, S.LUOP_WIDTH)
+    lines.append("")
+    emit_layout(lines, "UISA_MACRO", S.MACRO_LAYOUT, S.MACRO_WIDTH)
+    lines.append("`endif")
+    lines.append("`endif")
 
 def main(argv=None):
     import argparse
@@ -77,17 +138,17 @@ def main(argv=None):
     lines.append("")
     emit_enum(lines, "UISA_IK", S.IMM_KIND)
     lines.append("")
-    lines.append("// ---- logical_uop_t layout (LSB-first packing order) ----")
-    emit_layout(lines, "UISA_LUOP", S.LUOP_LAYOUT, S.LUOP_WIDTH)
+    lines.append("// ---- logic_uop_t / macro_t layout profiles ----")
+    emit_profiles(lines)
     lines.append("")
-    lines.append("// ---- pipe2/BJU exec payload view (Pass 2a) ----")
+    lines.append("// ---- isa_meta_ref side-table record format ----")
+    emit_isa_meta(lines)
+    lines.append("")
+    lines.append("// ---- pipe2/BJU exec payload view (Pass 2a, frozen 57-bit) ----")
     emit_layout(lines, "UISA_P2X", S.PIPE2_EXEC_LAYOUT, S.PIPE2_EXEC_WIDTH)
     lines.append("")
-    lines.append("// ---- pipe0/pipe1 canonical superset payload view P2BX (Pass 2b) ----")
+    lines.append("// ---- pipe0/pipe1 canonical superset payload view P2BX (Pass 2b, frozen 84-bit) ----")
     emit_layout(lines, "UISA_P2B", S.PIPE2B_EXEC_LAYOUT, S.PIPE2B_EXEC_WIDTH)
-    lines.append("")
-    lines.append("// ---- macro_t layout ----")
-    emit_layout(lines, "UISA_MACRO", S.MACRO_LAYOUT, S.MACRO_WIDTH)
     lines.append("")
     lines.append("`endif // UISA_DEFS_V")
     out = "\n".join(lines) + "\n"

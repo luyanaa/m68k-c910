@@ -601,23 +601,29 @@ def selfcheck(root=None):
                       f"extra={sorted(classified - FP_LIVE_KEYS)}, "
                       f"missing={sorted(FP_LIVE_KEYS - classified)}")
 
-    # 3. function_id collision-free (within FP and vs other FN entries)
+    # 3. function_id collision-free within FP and vs other same-namespace FN
+    #    entries.  CMP_TEST/CMP=0x60 (contract §6.7/§6.13) intentionally reuses
+    #    the 8-bit value of FP FMIN=0x60 under a different op_class; op_class
+    #    is the discriminator, so CMP is excluded from this FP-vs-other check.
     fp_vals = list(FP_FN_VALUE.values())
     if len(set(fp_vals)) != len(fp_vals):
         errors.append("FP function_id values not unique")
-    other_vals = {v: k for k, v in FN.items() if k not in FP_FN_NAMES}
+    other_vals = {v: k for k, v in FN.items()
+                  if k not in FP_FN_NAMES and k != "CMP"}
     for n, v in FP_FN_VALUE.items():
         if v in other_vals:
             errors.append(f"FP fn {n} value 0x{v:02X} collides with "
                           f"{other_vals[v]}")
 
-    # 4. Width guard: every live row packs inside frozen 84-bit P2DX layout
+    # 4. Width guard: every live row packs inside frozen 84-bit P2DX layout.
+    #    uISA v0.3 (§6.4) RV64 default logical_uop_t width is 170 bit
+    #    (attributes 12->16 + fault_slot appended); P2BX stays 84 bit.
     max_bitlen = 0
     fixed_width = PIPE2B_EXEC_WIDTH
     if fixed_width != 84:
         errors.append(f"PIPE2B_EXEC_WIDTH={fixed_width} != 84")
-    if LUOP_WIDTH != 162:
-        errors.append(f"LUOP_WIDTH={LUOP_WIDTH} != 162")
+    if LUOP_WIDTH != 170:
+        errors.append(f"LUOP_WIDTH={LUOP_WIDTH} != 170")
     for fn, os_name in sorted(FP_LIVE_KEYS):
         fields = fp_canonical_payload_fields(
             fp_representative_opcode(fn, os_name))
