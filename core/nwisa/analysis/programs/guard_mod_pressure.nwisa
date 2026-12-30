@@ -1,0 +1,164 @@
+.bundle
+    li r1, 1
+    li r2, 2
+    ;;
+    li r3, 3
+    li r4, 4
+    ;;
+    li r5, 5
+    li r6, 6
+    li r7, 7
+.end
+L0:
+.bundle
+    li r8, 4096
+    add.d r9, r7, r7
+    add.d r10, r7, r4
+    mov.d r11, r6
+    ;;
+    sll.d r12, r3, 33
+    nop
+    add.d r13, r3, r5
+    (p2) add.d r14, r1, 1000
+    jmp L1
+.end
+L1:
+.bundle
+    ld.d.be.aq r15, [r3+-256]
+    add.d r16, r6, r6
+    (p2) add.d r17, r13, -4096
+    st.d r4, [r3+-3]
+    ;;
+    st.d r13, [r3+-12]
+    sll.d r18, r3, 60
+    (p2) add.d r19, r2, r2
+    (p2) add.d r20, r7, r1
+    (p2) jmp L2
+.end
+L2:
+.bundle
+    add.d r21, r14, -4096
+    cmp.gtu.d p2, r19, r6
+    mov.d r22, r18
+    ld.d.be.aq r23, [r12+-7]
+    ;;
+    st.d r4, [r19+1500]
+    add.d r24, r3, -4
+    ld.d r25, [r3+255]
+    ld.d r26, [r4+-10]
+    jmp L3
+.end
+L3:
+.bundle
+    cmp.gtu.d p4, r12, r3
+    add.d r27, r2, 11
+    st.d.be r14, [r13+-3]
+    add.d r28, r25, r5
+    ;;
+    (p2) add.d r8, r19, r1
+    cmp.gtu.d p6, r1, r13
+    mov.d r9, r12
+    add.d r10, r20, 8192
+.end
+L4:
+.bundle
+    add.d r11, r19, r19
+    (p2) add.d r15, r4, r24
+    (p2) sll.d r16, r19, 47
+    (p2) add.d r17, r1, r25
+    ;;
+    add.d r21, r5, -14
+    (p2) add.d r22, r4, r3
+    ld.d.so r23, [r6+-3]
+    ld.d r27, [r2+255]
+.end
+L5:
+.bundle
+    ld.d r28, [r2+1500]
+    cmp.ge.d p8, r26, r8
+    cmp.ltu.d p10, r26, r7
+    cmp.leu.d p12, r1, r8
+    ;;
+    cmp.ge.d p14, r19, r14
+    ld.d r11, [r4+12]
+    li r15, 1000000000000
+    ld.d r16, [r1+14]
+.end
+L6:
+.bundle
+    li r17, 4
+    mov.d r28, r24
+    st.d.be.so r6, [r15+10]
+    sel.d r12, p4, r3, r4
+    ;;
+    ld.d.be.aq r13, [r16+100]
+    (p2) add.d r14, r21, 2147483647
+    mov.d r17, r10
+    add.d r28, r23, r15
+    (p2) jmp L7
+.end
+L7:
+.bundle
+    (p2) sll.d r12, r5, 56
+    ld.d.so r18, [r23+-16]
+    st.d.be.aq r22, [r1+-256]
+    st.d.so r26, [r2+1024]
+    ;;
+    (p2) add.d r19, r26, r23
+    (p2) add.d r20, r22, -12
+    add.d r24, r10, r14
+    ld.d.be.so r12, [r13+9]
+    (p2) jmp L8
+.end
+L8:
+.bundle
+    li r18, -6
+    mov.d r25, r13
+    remu.d r26, r20, r16
+    add.d r8, r19, 65535
+    ;;
+    add.d r9, r22, r13
+    (p2) add.d r18, r2, -15
+    sll.d r25, r10, 60
+    (p2) add.d r26, r13, r6
+    jmp L9
+.end
+L9:
+.bundle
+    st.d r5, [r16+11]
+    cmp.eq.d p16, r11, r20
+    (p2) add.d r8, r17, r1
+    cmp.gtu.d p18, r27, r15
+    ;;
+    st.d r3, [r7+2]
+    mov.d r10, r16
+    ld.d.be r21, [r18+4]
+    st.d r25, [r16+-11]
+    jmp L10
+.end
+L10:
+.bundle
+    ld.d r22, [r6+512]
+    add.d r23, r5, r15
+    add.d r27, r25, r28
+    sll.d r8, r28, 33
+    ;;
+    ld.d r11, [r25+255]
+    add.d r22, r5, r25
+    add.d r23, r19, r24
+    add.d r27, r2, r24
+    jmp L11
+.end
+L11:
+.bundle
+    st.d.aq r12, [r28+5]
+    mov.d r8, r9
+    ld.d.be.so r13, [r5+255]
+    add.d r14, r20, r23
+    ;;
+    li r15, -9
+    ld.d r16, [r24+4]
+    add.d r8, r23, 2147483647
+    st.d.be.rl r12, [r11+-11]
+    (p2) jmp L0
+.end
