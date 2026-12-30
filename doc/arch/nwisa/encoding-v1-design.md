@@ -588,7 +588,7 @@ FINAL（R-10，不再扩33）；R-4 fmt14 final；R-5 byte_aligned final；li �
 - `core/nwisa/analysis/opcode_budget.py` — base113/guard20/mod44=177；
   sentinel O0xB1=178；free78 0xB2–0xFF；D 68/128 + sentinel9/reserved10..15；
   li 特判 pseudo；v0.4.3
-- `core/nwisa/analysis/catalog_draft.py` — 16 目录 final、CAPACITY/cliffs、
+- `core/nwisa/spec/catalog_draft.py` — 16 目录 final、CAPACITY/cliffs、
   sentinel O0xB1/D9、256 opcode 表（base113+sentinel1+free78）、DLC-01..23、
   branch rules/reloc、resource hint、CF/trap rules、v0.4.3 refs、extended
   validation
@@ -608,7 +608,7 @@ FINAL（R-10，不再扩33）；R-4 fmt14 final；R-5 byte_aligned final；li �
 cd /home/yanlu/m68k-c910
 python3 core/nwisa/analysis/opcode_budget.py
 python3 core/nwisa/analysis/opcode_budget.py --json
-python3 core/nwisa/analysis/catalog_draft.py
+python3 core/nwisa/spec/catalog_draft.py
 python3 core/nwisa/analysis/make_programs.py
 python3 core/nwisa/analysis/measure_corpus.py
 python3 core/nwisa/analysis/density_v1.py --n 4000 --seed 1234

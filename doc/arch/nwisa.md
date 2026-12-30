@@ -15,7 +15,7 @@
 > **✅ v1.0 编码冻结（2026-12-30）**：编码面经 oracle 四轮评审 FREEZE
 > APPROVED——16 格式目录/Scheme A6/X 辅助音节/literal 规则/D 音节语义/
 > opcode 预算 178/256/容量契约/DLC-01..23 全部冻结，事实源 =
-> `doc/arch/nwisa/encoding-v1-design.md` + `core/nwisa/analysis/catalog_draft.py`，
+> `doc/arch/nwisa/encoding-v1-design.md` + `core/nwisa/spec/catalog_draft.py`，
 > 摘要见 §8。RTL 时序验证为实施门非冻结门。
 > 冻结路径：v0.3（A 类冻结）
 > → v0.3.1（SG 反馈）→ v0.3.2/0.3.3（R3/R4/R5）→ oracle 评审
@@ -358,7 +358,7 @@ ISA 切换 = 串行化操作 + 流水线/预测器/TLB/µop cache/寄存器状�
 > （`doc/arch/nwisa/encoding-v1-design.md`）→ oracle 四轮评审
 > （B-1..B-4/M-1..M-4 → R-1..R-5 → R-6..R-13 → 终审 **FREEZE APPROVED**）。
 > **规范性事实源**：`doc/arch/nwisa/encoding-v1-design.md`（设计文档）+
-> `core/nwisa/analysis/catalog_draft.py`（机读目录/DLC/容量契约——与文档
+> `core/nwisa/spec/catalog_draft.py`（机读目录/DLC/容量契约——与文档
 > 同源维护，冲突时以机读文件经校验的版本为准）。本节为摘要级登记；
 > 比特级细节以事实源为准。
 
