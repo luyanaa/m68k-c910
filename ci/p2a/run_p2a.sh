@@ -7,6 +7,12 @@
 #   p2bparallel  : obj_dir_p2bparallel (+define+UISA_SHADOW +define+UISA_P2 +define+UISA_P2B)
 #   p2bswitch    : obj_dir_p2bswitch   (+define+UISA_SHADOW +define+UISA_P2 +define+UISA_P2_SWITCH
 #                                       +define+UISA_P2B +define+UISA_P2B_SWITCH)
+# Pass 2c (LSIQ pipe3/pipe4) builds on top of the 2b matrix:
+#   p2cparallel  : obj_dir_p2cparallel (+define+UISA_SHADOW +define+UISA_P2
+#                                       +define+UISA_P2B +define+UISA_P2C)
+#   p2cswitch    : obj_dir_p2cswitch   (+define+UISA_SHADOW +define+UISA_P2 +define+UISA_P2_SWITCH
+#                                       +define+UISA_P2B +define+UISA_P2B_SWITCH
+#                                       +define+UISA_P2C +define+UISA_P2C_SWITCH)
 # Orthogonal pure-2b compile capability (P2B without P2), available via BUILDS:
 #   p2bonlyparallel : UISA_SHADOW + UISA_P2B
 #   p2bonlyswitch   : UISA_SHADOW + UISA_P2B + UISA_P2B_SWITCH
@@ -45,6 +51,10 @@ P2B_P0MAP_FILE="$ROOT/core/rtl/ct_idu_uop_p0map.v"
 P2B_P1MAP_FILE="$ROOT/core/rtl/ct_idu_uop_p1map.v"
 P2B_P0DET_FILE="$ROOT/core/rtl/ct_idu_uop_p0det.v"
 P2B_P1DET_FILE="$ROOT/core/rtl/ct_idu_uop_p1det.v"
+P2C_P3MAP_FILE="$ROOT/core/rtl/ct_idu_uop_p3map.v"
+P2C_P4MAP_FILE="$ROOT/core/rtl/ct_idu_uop_p4map.v"
+P2C_P3DET_FILE="$ROOT/core/rtl/ct_idu_uop_p3det.v"
+P2C_P4DET_FILE="$ROOT/core/rtl/ct_idu_uop_p4det.v"
 export TOOL_EXTENSION CODE_BASE_PATH
 
 # ---------------------------------------------------------------------------
@@ -149,17 +159,32 @@ case_req_p2b_queues() {
 
 build_need_p2() {
   case "$1" in
-    p2parallel|p2switch|p2bparallel|p2bswitch) return 0 ;;
+    p2parallel|p2switch|p2bparallel|p2bswitch|p2cparallel|p2cswitch) return 0 ;;
     *) return 1 ;;
   esac
 }
 
 build_need_p2b() {
   case "$1" in
-    p2bparallel|p2bswitch|p2bonlyparallel|p2bonlyswitch) return 0 ;;
+    p2bparallel|p2bswitch|p2bonlyparallel|p2bonlyswitch|p2cparallel|p2cswitch) return 0 ;;
     *) return 1 ;;
   esac
 }
+
+build_need_p2c() {
+  case "$1" in
+    p2cparallel|p2cswitch|p2conlyparallel|p2conlyswitch) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Pass 2c pairing/detector site requirements (single point of edit).
+# Every LSIQ pairing FINAL site must be present with errors=0.  Positive
+# count is required aggregated across the matrix for the sites in
+# P2C_REQ_PAIR_POS_SITES; the replay sub-counters (lsu/bar/wakeup) are
+# reported separately and are not gated here.
+P2C_REQ_PAIR_SITES="${P2C_REQ_PAIR_SITES:-issue/pipe3 issue/pipe4 bypass/pipe3 bypass/pipe4 bypass_mutex create entry freeze stable replay/pipe3 replay/pipe4 is_mux bypass_src}"
+P2C_REQ_PAIR_POS_SITES="${P2C_REQ_PAIR_POS_SITES:-issue/pipe3 issue/pipe4 bypass/pipe3 bypass/pipe4 bypass_mutex create entry freeze stable replay/pipe3 replay/pipe4 is_mux bypass_src}"
 
 mkdir -p "$WORK" "$RUNROOT" "$LOGDIR"
 info() { echo "[p2a] $*"; }
@@ -209,7 +234,7 @@ for c in "${cases[@]}"; do
     exit 2
   fi
 done
-if [ -n "${BUILDS:-}" ]; then read -r -a builds <<< "$BUILDS"; else builds=(default p2parallel p2switch p2bparallel p2bswitch); fi
+if [ -n "${BUILDS:-}" ]; then read -r -a builds <<< "$BUILDS"; else builds=(default p2parallel p2switch p2bparallel p2bswitch p2cparallel p2cswitch); fi
 
 # ---------------------------------------------------------------------------
 # Simulator builds
@@ -217,7 +242,7 @@ if [ -n "${BUILDS:-}" ]; then read -r -a builds <<< "$BUILDS"; else builds=(defa
 declare -A BSTATUS BNOTE
 
 p2_extra_files() {
-  local need_p2="${1:-0}" need_p2b="${2:-0}"
+  local need_p2="${1:-0}" need_p2b="${2:-0}" need_p2c="${3:-0}"
   local f
   local -A seen=()
   local out=()
@@ -239,6 +264,14 @@ p2_extra_files() {
   # SKIP-NOT-IMPLEMENTED while the 2b RTL is absent.
   if [ "$need_p2b" = 1 ]; then
     for f in "$P2B_P0MAP_FILE" "$P2B_P1MAP_FILE" "$P2B_P0DET_FILE" "$P2B_P1DET_FILE"; do
+      [ -n "${seen[$f]:-}" ] || { seen[$f]=1; out+=("$f"); }
+    done
+  fi
+  # p2c builds require the B2 mapper/detector set p3map/p4map/p3det/p4det;
+  # missing paths are passed deliberately so Verilator fails and build
+  # detection reports SKIP-NOT-IMPLEMENTED while the B2 RTL is absent.
+  if [ "$need_p2c" = 1 ]; then
+    for f in "$P2C_P3MAP_FILE" "$P2C_P4MAP_FILE" "$P2C_P3DET_FILE" "$P2C_P4DET_FILE"; do
       [ -n "${seen[$f]:-}" ] || { seen[$f]=1; out+=("$f"); }
     done
   fi
@@ -269,18 +302,23 @@ build_default() {
 }
 
 build_p2() {
-  local name="$1" need_p2="$2" need_p2b="$3"; shift 3
+  local name="$1" need_p2="$2" need_p2b="$3" need_p2c="$4"; shift 4
   local defs="$*"
   local objdir="obj_dir_${name}"
   local simlog="$LOGDIR/sim_build_${name}.log"
   cd "$WORK"
 
   local map=()
-  while IFS= read -r line; do [ -n "$line" ] && map+=("$line"); done < <(p2_extra_files "$need_p2" "$need_p2b")
+  while IFS= read -r line; do [ -n "$line" ] && map+=("$line"); done < <(p2_extra_files "$need_p2" "$need_p2b" "$need_p2c")
 
   if [ "$need_p2b" = 1 ] && { [ ! -f "$P2B_P0MAP_FILE" ] || [ ! -f "$P2B_P1MAP_FILE" ]; }; then
     BSTATUS[$name]=SKIP-NOT-IMPLEMENTED
     BNOTE[$name]="RTL not yet implemented: missing core/rtl/ct_idu_uop_p0map.v/p1map.v"
+    return
+  fi
+  if [ "$need_p2c" = 1 ] && { [ ! -f "$P2C_P3MAP_FILE" ] || [ ! -f "$P2C_P4MAP_FILE" ] || [ ! -f "$P2C_P3DET_FILE" ] || [ ! -f "$P2C_P4DET_FILE" ]; }; then
+    BSTATUS[$name]=SKIP-NOT-IMPLEMENTED
+    BNOTE[$name]="RTL not yet implemented: missing core/rtl/ct_idu_uop_p3map.v/p4map.v/p3det.v/p4det.v"
     return
   fi
 
@@ -288,6 +326,11 @@ build_p2() {
   if [ "$need_p2" = 1 ] && [ ! -f "$P2_MAPPER_FILE" ]; then req_ok=0; fi
   if [ "$need_p2b" = 1 ]; then
     for f in "$P2B_P0MAP_FILE" "$P2B_P1MAP_FILE" "$P2B_P0DET_FILE" "$P2B_P1DET_FILE"; do
+      [ -f "$f" ] || req_ok=0
+    done
+  fi
+  if [ "$need_p2c" = 1 ]; then
+    for f in "$P2C_P3MAP_FILE" "$P2C_P4MAP_FILE" "$P2C_P3DET_FILE" "$P2C_P4DET_FILE"; do
       [ -f "$f" ] || req_ok=0
     done
   fi
@@ -314,9 +357,16 @@ build_p2() {
   if [ "$need_p2b" = 1 ] && { [ ! -f "$P2B_P0MAP_FILE" ] || [ ! -f "$P2B_P1MAP_FILE" ]; }; then
     p2b_missing=1
   fi
+  local p2c_missing=0
+  if [ "$need_p2c" = 1 ] && { [ ! -f "$P2C_P3MAP_FILE" ] || [ ! -f "$P2C_P4MAP_FILE" ] || [ ! -f "$P2C_P3DET_FILE" ] || [ ! -f "$P2C_P4DET_FILE" ]; }; then
+    p2c_missing=1
+  fi
 
   if ! "${cmd[@]}" > "$simlog" 2>&1; then
-    if [ "$p2b_missing" = 1 ]; then
+    if [ "$p2c_missing" = 1 ]; then
+      BSTATUS[$name]=SKIP-NOT-IMPLEMENTED
+      BNOTE[$name]="RTL not yet implemented: missing core/rtl/ct_idu_uop_p3map.v/p4map.v/p3det.v/p4det.v (verilator build failed; see $simlog)"
+    elif [ "$p2b_missing" = 1 ]; then
       BSTATUS[$name]=SKIP-NOT-IMPLEMENTED
       BNOTE[$name]="RTL not yet implemented: missing core/rtl/ct_idu_uop_p0map.v/p1map.v (verilator build failed; see $simlog)"
     elif [ "$need_p2" = 1 ] && [ ! -f "$P2_MAPPER_FILE" ]; then
@@ -326,6 +376,11 @@ build_p2() {
       BSTATUS[$name]=FAIL
       BNOTE[$name]="verilator build failed with mapper anchor present (see $simlog)"
     fi
+    return
+  fi
+  if [ "$p2c_missing" = 1 ]; then
+    BSTATUS[$name]=SKIP-NOT-IMPLEMENTED
+    BNOTE[$name]="RTL not yet implemented: missing core/rtl/ct_idu_uop_p3map.v/p4map.v/p3det.v/p4det.v"
     return
   fi
   if [ "$p2b_missing" = 1 ]; then
@@ -400,6 +455,90 @@ parse_p2b_det() {
   printf '%d %d %d %d %d %d %d %d %d %d %d %d %d\n' \
     "$bad" "${have[0]}" "${cmp[0]}" "${err[0]}" "${tv[0]}" "${ms[0]}" "${fc[0]}" \
     "${have[1]}" "${cmp[1]}" "${err[1]}" "${tv[1]}" "${ms[1]}" "${fc[1]}"
+}
+
+# Parses all Pass 2c UISA_P2CDET FINAL lines (contract INTEGRATION4 §5):
+#   UISA_P2CDET FINAL pipe=<3|4> compares=<n> errors=<n> type_viol=<n> masked=<n>
+# Counters are SUMmed across multi-instance lines per pipe.
+# Output: bad h3 c3 e3 t3 m3 h4 c4 e4 t4 m4
+parse_p2c_det() {
+  local simlog="$1"
+  local line tok pp pc pe pt pm lmask idx
+  local -a cmp=(0 0) err=(0 0) tv=(0 0) ms=(0 0) have=(0 0)
+  local bad=0
+  while IFS= read -r line; do
+    pp=""; pc=""; pe=""; pt=""; pm=""; lmask=0
+    for tok in $line; do
+      case "$tok" in
+        pipe=*) pp="${tok#pipe=}" ;;
+        compares=*) pc="${tok#compares=}" ;;
+        errors=*) pe="${tok#errors=}" ;;
+        type_viol=*) pt="${tok#type_viol=}" ;;
+        masked=*) pm="${tok#masked=}"; lmask=1 ;;
+      esac
+    done
+    case "$pp" in
+      3) idx=0 ;;
+      4) idx=1 ;;
+      *) bad=1; continue ;;
+    esac
+    if [ -z "$pc" ] || [ -z "$pe" ] || [ -z "$pt" ] || [ "$lmask" -ne 1 ]; then
+      bad=1; continue
+    fi
+    have[$idx]=$(( have[$idx] + 1 ))
+    cmp[$idx]=$(( cmp[$idx] + $(to_dec "$pc") ))
+    err[$idx]=$(( err[$idx] + $(to_dec "$pe") ))
+    tv[$idx]=$(( tv[$idx] + $(to_dec "$pt") ))
+    ms[$idx]=$(( ms[$idx] + $(to_dec "$pm") ))
+  done < <(grep 'UISA_P2CDET FINAL' "$simlog" || true)
+  printf '%d %d %d %d %d %d %d %d %d %d %d\n' \
+    "$bad" "${have[0]}" "${cmp[0]}" "${err[0]}" "${tv[0]}" "${ms[0]}" \
+    "${have[1]}" "${cmp[1]}" "${err[1]}" "${tv[1]}" "${ms[1]}"
+}
+
+# Pass 2c LSIQ pairing FINAL parser.
+#   UISA_P2CPAIR FINAL [queue=lsiq] [pipe=pipe3|pipe4] site=<name>
+#                      count=<n> errors=<n> [lsu=<n> bar=<n> wakeup=<n> ...]
+# Key is "<site>" or "<site>/<pipe>".  Counts/errors are summed per key.
+# Returns: have errs missing_keys pos_missing_keys
+p2c_pair_check() {
+  local simlog="$1" req_sites="$2" req_pos="$3"
+  local line tok site q pipe cnt err key cv have=0 errs=0 missing="" posmiss=""
+  local has_pipe_field
+  local -A seen=() counts=()
+  while IFS= read -r line; do
+    site=""; q=""; pipe=""; cnt=""; err=""
+    for tok in $line; do
+      case "$tok" in
+        queue=*) q="${tok#queue=}" ;;
+        site=*) site="${tok#site=}" ;;
+        pipe=*) pipe="${tok#pipe=}" ;;
+        count=*) cnt="${tok#count=}" ;;
+        errors=*) err="${tok#errors=}" ;;
+      esac
+    done
+    [ -n "$site" ] || continue
+    if [ -n "$q" ] && [ "$q" != lsiq ]; then continue; fi
+    # LSIQ pairing FINAL lines use pipe=pipe3/pipe4 (detector lines use
+    # pipe=3/4 but are a different line prefix and never reach this parser).
+    has_pipe_field=0
+    case "$pipe" in pipe3|pipe4) has_pipe_field=1 ;; esac
+    key="$site"; [ "$has_pipe_field" = 1 ] && key="$site/$pipe"
+    have=1
+    seen[$key]=1
+    cv="$(to_dec "${cnt:-0}")"
+    counts[$key]=$(( ${counts[$key]:-0} + cv ))
+    if [ -n "$err" ] && [ "$(to_dec "$err")" -ne 0 ]; then errs=1; fi
+  done < <(grep 'UISA_P2CPAIR FINAL' "$simlog" || true)
+  for s in $req_sites; do
+    if [ -z "${seen[$s]:-}" ]; then missing="$missing $s"; fi
+  done
+  for s in $req_pos; do
+    if [ -z "${seen[$s]:-}" ] || [ "${counts[$s]:-0}" -le 0 ]; then
+      posmiss="$posmiss $s"
+    fi
+  done
+  printf '%d %d %s %s\n' "$have" "$errs" "${missing:-ok}" "${posmiss:-ok}"
 }
 
 # Queue-aware UISA_P2PAIR FINAL parser.  New lines may carry
@@ -499,6 +638,10 @@ run_one() {
     p2bswitch)   simbin="$WORK/obj_dir_p2bswitch/Vtop" ;;
     p2bonlyparallel) simbin="$WORK/obj_dir_p2bonlyparallel/Vtop" ;;
     p2bonlyswitch)   simbin="$WORK/obj_dir_p2bonlyswitch/Vtop" ;;
+    p2cparallel) simbin="$WORK/obj_dir_p2cparallel/Vtop" ;;
+    p2cswitch)   simbin="$WORK/obj_dir_p2cswitch/Vtop" ;;
+    p2conlyparallel) simbin="$WORK/obj_dir_p2conlyparallel/Vtop" ;;
+    p2conlyswitch)   simbin="$WORK/obj_dir_p2conlyswitch/Vtop" ;;
     *) printf '%s|%s|FAIL|unknown build %s\n' "$build" "$case" "$build" > "$resultf"; return ;;
   esac
 
@@ -525,10 +668,11 @@ run_one() {
     return
   fi
 
-  local need_p2=0 need_p2b=0
+  local need_p2=0 need_p2b=0 need_p2c=0
   build_need_p2 "$build" && need_p2=1
   build_need_p2b "$build" && need_p2b=1
-  if [ "$need_p2" = 1 ] || [ "$need_p2b" = 1 ]; then
+  build_need_p2c "$build" && need_p2c=1
+  if [ "$need_p2" = 1 ] || [ "$need_p2b" = 1 ] || [ "$need_p2c" = 1 ]; then
     local combined_note=""
 
     # ---------------- Pass 2a BJU detector (UISA_P2DET) ----------------
@@ -662,6 +806,41 @@ run_one() {
       combined_note="${combined_note}${combined_note:+ | }${bnote}"
     fi
 
+    # ---------------- Pass 2c pipe3/pipe4 detector (UISA_P2CDET) -------
+    if [ "$need_p2c" = 1 ]; then
+      local bad h3 c3 e3 t3 m3 h4 c4 e4 t4 m4
+      read -r bad h3 c3 e3 t3 m3 h4 c4 e4 t4 m4 < <(parse_p2c_det "$simlog")
+      local p2c_ifail=0 p2c_note=""
+      local p2c_viol; p2c_viol="$(grep -c 'UISA_P2CDET VIOLATION' "$simlog" || true)"
+      if [ "$bad" -ne 0 ] || [ "$h3" -eq 0 ] || [ "$h4" -eq 0 ]; then
+        p2c_ifail=1
+        p2c_note="missing/malformed UISA_P2CDET FINAL for both pipes (bad=$bad have_p3=$h3 have_p4=$h4)"
+      elif [ $(( c3 + c4 )) -le 0 ]; then
+        p2c_ifail=1
+        p2c_note="UISA_P2CDET compares==0 (p3=$c3 p4=$c4)"
+      elif [ "$e3" -gt 0 ] || [ "$e4" -gt 0 ] || [ "$t3" -gt 0 ] || [ "$t4" -gt 0 ]; then
+        p2c_ifail=1
+        p2c_note="UISA_P2CDET errors/type_viol nonzero (p3 errors=$e3 tv=$t3; p4 errors=$e4 tv=$t4)"
+      elif [ "$p2c_viol" -gt 0 ]; then
+        p2c_ifail=1
+        p2c_note="UISA_P2CDET VIOLATION lines present ($p2c_viol)"
+      fi
+      local ch ce cmissing cposmiss
+      read -r ch ce cmissing cposmiss < <(p2c_pair_check "$simlog" "$P2C_REQ_PAIR_SITES" "")
+      if [ "$ch" -eq 0 ] || [ "$ce" -ne 0 ] || [ "$cmissing" != ok ]; then
+        p2c_ifail=1
+        p2c_note="${p2c_note}${p2c_note:+ ; }lsiq pairing have=$ch errors=$ce missing=$cmissing"
+      fi
+      if [ "$p2c_ifail" -ne 0 ]; then
+        printf '%s|%s|FAIL|p2cdet/pair gate failed p3[compares=%s errors=%s type_viol=%s masked=%s] p4[compares=%s errors=%s type_viol=%s masked=%s] %s (see %s)\n' \
+          "$build" "$case" "$c3" "$e3" "$t3" "$m3" "$c4" "$e4" "$t4" "$m4" \
+          "$p2c_note" "$simlog" > "$resultf"
+        return
+      fi
+      local cnote="p2cdet p3[compares=$c3 errors=$e3 type_viol=$t3 masked=$m3] p4[compares=$c4 errors=$e4 type_viol=$t4 masked=$m4] lsiq_pair=ok"
+      combined_note="${combined_note}${combined_note:+ | }${cnote}"
+    fi
+
     printf '%s|%s|PASS|TEST PASS %s\n' "$build" "$case" "$combined_note" > "$resultf"
     return
   fi
@@ -675,13 +854,18 @@ run_one() {
 for b in "${builds[@]}"; do
   case "$b" in
     default) build_default ;;
-    p2parallel) build_p2 p2parallel 1 0 UISA_SHADOW UISA_P2 ;;
-    p2switch)   build_p2 p2switch   1 0 UISA_SHADOW UISA_P2 UISA_P2_SWITCH ;;
-    p2bparallel) build_p2 p2bparallel 1 1 UISA_SHADOW UISA_P2 UISA_P2B ;;
-    p2bswitch)   build_p2 p2bswitch   1 1 UISA_SHADOW UISA_P2 UISA_P2_SWITCH UISA_P2B UISA_P2B_SWITCH ;;
+    p2parallel) build_p2 p2parallel 1 0 0 UISA_SHADOW UISA_P2 ;;
+    p2switch)   build_p2 p2switch   1 0 0 UISA_SHADOW UISA_P2 UISA_P2_SWITCH ;;
+    p2bparallel) build_p2 p2bparallel 1 1 0 UISA_SHADOW UISA_P2 UISA_P2B ;;
+    p2bswitch)   build_p2 p2bswitch   1 1 0 UISA_SHADOW UISA_P2 UISA_P2_SWITCH UISA_P2B UISA_P2B_SWITCH ;;
+    p2cparallel) build_p2 p2cparallel 1 1 1 UISA_SHADOW UISA_P2 UISA_P2B UISA_P2C ;;
+    p2cswitch)   build_p2 p2cswitch   1 1 1 UISA_SHADOW UISA_P2 UISA_P2_SWITCH UISA_P2B UISA_P2B_SWITCH UISA_P2C UISA_P2C_SWITCH ;;
     # orthogonal pure-2b capability (not in default signoff matrix; P2B without P2)
-    p2bonlyparallel) build_p2 p2bonlyparallel 0 1 UISA_SHADOW UISA_P2B ;;
-    p2bonlyswitch)   build_p2 p2bonlyswitch   0 1 UISA_SHADOW UISA_P2B UISA_P2B_SWITCH ;;
+    p2bonlyparallel) build_p2 p2bonlyparallel 0 1 0 UISA_SHADOW UISA_P2B ;;
+    p2bonlyswitch)   build_p2 p2bonlyswitch   0 1 0 UISA_SHADOW UISA_P2B UISA_P2B_SWITCH ;;
+    # orthogonal pure-2c capability (not in default signoff matrix; P2C without P2/P2B)
+    p2conlyparallel) build_p2 p2conlyparallel 0 0 1 UISA_SHADOW UISA_P2C ;;
+    p2conlyswitch)   build_p2 p2conlyswitch   0 0 1 UISA_SHADOW UISA_P2C UISA_P2C_SWITCH ;;
     *) echo "Unknown build '$b'" >&2; exit 2 ;;
   esac
 done
@@ -781,6 +965,51 @@ for b in "${builds[@]}"; do
        [ $(( agg_f1 & req1 )) -ne "$req1" ]; then
       rc=1
       agg_note="${agg_note}${b}: aggregate p2b form_cov p0=$(printf '0x%x' "$agg_f0") req=$(printf '0x%x' "$req0") p1=$(printf '0x%x' "$agg_f1") req=$(printf '0x%x' "$req1"); "
+    fi
+  fi
+  if build_need_p2c "$b"; then
+    declare -A P2CCNT=()
+    any_c2=0
+    agg_c3=0; agg_c4=0
+    for c in "${cases[@]}"; do
+      simlog="$LOGDIR/${b}__${c}.sim.log"
+      [ -f "$simlog" ] || continue
+      any_c2=1
+      while IFS= read -r line; do
+        p2csite=""; p2cpipe=""; p2ccnt=""
+        for tok in $line; do
+          case "$tok" in
+            site=*) p2csite="${tok#site=}" ;;
+            pipe=*) p2cpipe="${tok#pipe=}" ;;
+            count=*) p2ccnt="${tok#count=}" ;;
+          esac
+        done
+        [ -n "$p2csite" ] || continue
+        p2ckey="$p2csite"
+        case "$p2cpipe" in pipe3|pipe4) p2ckey="$p2csite/$p2cpipe" ;; esac
+        P2CCNT[$p2ckey]=$(( ${P2CCNT[$p2ckey]:-0} + $(to_dec "${p2ccnt:-0}") ))
+      done < <(grep 'UISA_P2CPAIR FINAL' "$simlog" || true)
+      while IFS= read -r line; do
+        p2cpipe=""; p2ccnt=""
+        for tok in $line; do
+          case "$tok" in
+            pipe=*) p2cpipe="${tok#pipe=}" ;;
+            compares=*) p2ccnt="${tok#compares=}" ;;
+          esac
+        done
+        case "$p2cpipe" in
+          3) agg_c3=$(( agg_c3 + $(to_dec "${p2ccnt:-0}") )) ;;
+          4) agg_c4=$(( agg_c4 + $(to_dec "${p2ccnt:-0}") )) ;;
+        esac
+      done < <(grep 'UISA_P2CDET FINAL' "$simlog" || true)
+    done
+    p2cpmiss=""
+    for s in $P2C_REQ_PAIR_POS_SITES; do
+      if [ "${P2CCNT[$s]:-0}" -le 0 ]; then p2cpmiss="$p2cpmiss $s"; fi
+    done
+    if [ "$any_c2" -eq 0 ] || [ -n "$p2cpmiss" ] || [ "$agg_c3" -le 0 ] || [ "$agg_c4" -le 0 ]; then
+      rc=1
+      agg_note="${agg_note}${b}: aggregate lsiq pair zero-count sites:${p2cpmiss:- none}; p2cdet compares p3=$agg_c3 p4=$agg_c4; "
     fi
   fi
 done
