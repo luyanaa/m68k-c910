@@ -1,0 +1,28 @@
+
+.bundle
+    li r1, 0x7fffffff
+    li r2, 0x80000000
+    li r3, 0xffffffffffffffff
+    li r4, 0x8000000000000000
+    li r5, 0x0000000100000000
+;;
+    add.w r6, r1, r2
+    sub.w r7, r2, r1
+    and.w r8, r1, r3
+    or.w r9, r2, r5
+    xor.w r10, r1, r3
+    not.w r11, r2
+.end
+.bundle
+    add.d r12, r3, r1
+    sub.d r13, r4, r1
+    and.d r14, r3, r5
+    or.d r15, r4, r5
+    xor.d r16, r3, r4
+    not.d r17, r5
+;;
+    neg.w r18, r2
+    mov.w r19, r4
+    neg.d r20, r4
+    mov.d r21, r3
+.end

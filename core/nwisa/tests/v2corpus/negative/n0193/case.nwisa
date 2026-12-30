@@ -1,0 +1,3 @@
+.bundle
+    cmp.eq.d @13, r26, r6
+.end

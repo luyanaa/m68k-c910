@@ -1,0 +1,3 @@
+.bundle
+    add.d r8, r4, r26 {bad=9}
+.end

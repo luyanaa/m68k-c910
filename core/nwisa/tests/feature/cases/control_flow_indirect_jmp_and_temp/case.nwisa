@@ -1,0 +1,35 @@
+
+main:
+.bundle
+    mov.d r10, target
+;;
+    jmp r10
+.end
+skip:
+.bundle
+    add.d r1, r0, 99
+.end
+target:
+.bundle
+    mov.d @0, target2
+;;
+    jmp @0
+.end
+skip2:
+.bundle
+    add.d r2, r0, 99
+.end
+target2:
+.bundle
+    jmp 32
+.end
+skip3:
+.bundle
+    add.d r3, r0, 99
+.end
+target3:
+.bundle
+    add.d r4, r0, 42
+;;
+    ebreak
+.end

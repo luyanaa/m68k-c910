@@ -1,0 +1,4 @@
+
+.bundle
+    ld.d r1, [r2+0
+.end

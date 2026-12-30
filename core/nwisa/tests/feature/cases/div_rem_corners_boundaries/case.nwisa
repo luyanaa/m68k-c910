@@ -1,0 +1,167 @@
+.bundle
+    div.d r20, r1, r1
+;;
+    div.d r21, r2, r1
+;;
+    div.d r22, r5, r1
+;;
+    div.d r23, r6, r3
+;;
+    div.d r24, r8, r3
+;;
+    div.d r25, r4, r3
+;;
+    div.d r26, r12, r4
+;;
+    div.d r27, r11, r5
+;;
+    div.d r28, r10, r9
+;;
+    div.d r29, r5, r2
+;;
+    div.d r30, r9, r4
+;;
+    div.d r32, r12, r11
+;;
+    divu.d r33, r1, r1
+.end
+.bundle
+    divu.d r20, r2, r1
+;;
+    divu.d r21, r5, r1
+;;
+    divu.d r22, r6, r3
+;;
+    divu.d r23, r8, r3
+;;
+    divu.d r24, r4, r3
+;;
+    divu.d r25, r12, r4
+;;
+    divu.d r26, r11, r5
+;;
+    divu.d r27, r10, r9
+;;
+    divu.d r28, r5, r2
+;;
+    divu.d r29, r9, r4
+;;
+    divu.d r30, r12, r11
+;;
+    rem.d r32, r1, r1
+;;
+    rem.d r33, r2, r1
+.end
+.bundle
+    rem.d r20, r5, r1
+;;
+    rem.d r21, r6, r3
+;;
+    rem.d r22, r8, r3
+;;
+    rem.d r23, r4, r3
+;;
+    rem.d r24, r12, r4
+;;
+    rem.d r25, r11, r5
+;;
+    rem.d r26, r10, r9
+;;
+    rem.d r27, r5, r2
+;;
+    rem.d r28, r9, r4
+;;
+    rem.d r29, r12, r11
+;;
+    remu.d r30, r1, r1
+;;
+    remu.d r32, r2, r1
+;;
+    remu.d r33, r5, r1
+.end
+.bundle
+    remu.d r20, r6, r3
+;;
+    remu.d r21, r8, r3
+;;
+    remu.d r22, r4, r3
+;;
+    remu.d r23, r12, r4
+;;
+    remu.d r24, r11, r5
+;;
+    remu.d r25, r10, r9
+;;
+    remu.d r26, r5, r2
+;;
+    remu.d r27, r9, r4
+;;
+    remu.d r28, r12, r11
+;;
+    div.w r29, r1, r1
+;;
+    div.w r30, r2, r1
+;;
+    div.w r32, r5, r1
+;;
+    div.w r33, r6, r3
+.end
+.bundle
+    div.w r20, r8, r3
+;;
+    div.w r21, r4, r3
+;;
+    div.w r22, r12, r4
+;;
+    div.w r23, r11, r5
+;;
+    divu.w r24, r1, r1
+;;
+    divu.w r25, r2, r1
+;;
+    divu.w r26, r5, r1
+;;
+    divu.w r27, r6, r3
+;;
+    divu.w r28, r8, r3
+;;
+    divu.w r29, r4, r3
+;;
+    divu.w r30, r12, r4
+;;
+    divu.w r32, r11, r5
+;;
+    rem.w r33, r1, r1
+.end
+.bundle
+    rem.w r20, r2, r1
+;;
+    rem.w r21, r5, r1
+;;
+    rem.w r22, r6, r3
+;;
+    rem.w r23, r8, r3
+;;
+    rem.w r24, r4, r3
+;;
+    rem.w r25, r12, r4
+;;
+    rem.w r26, r11, r5
+;;
+    remu.w r27, r1, r1
+;;
+    remu.w r28, r2, r1
+;;
+    remu.w r29, r5, r1
+;;
+    remu.w r30, r6, r3
+;;
+    remu.w r32, r8, r3
+;;
+    remu.w r33, r4, r3
+.end
+.bundle
+    remu.w r20, r12, r4
+;;
+    remu.w r21, r11, r5
+.end

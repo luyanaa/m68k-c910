@@ -1,0 +1,4 @@
+.isa base,d
+.bundle
+    cmp.eq.d p4, r21, r8
+.end

@@ -1,0 +1,3 @@
+.bundle
+    (p11) cmp.eq.d p20, r6, r5
+.end

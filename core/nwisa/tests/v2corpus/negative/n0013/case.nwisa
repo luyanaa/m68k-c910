@@ -1,0 +1,3 @@
+.bundle
+    cmp.lt.w p0, r6, r11
+.end

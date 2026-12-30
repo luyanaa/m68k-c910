@@ -1,0 +1,12 @@
+
+.bundle
+    sc.w r1, r11, [r10]
+;;
+    lr.w r2, [r10]
+;;
+    sc.w r3, r11, [r30]
+;;
+    sc.w r4, r11, [r10]
+;;
+    ld.w r5, [r10+0]
+.end

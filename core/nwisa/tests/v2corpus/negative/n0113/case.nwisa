@@ -1,0 +1,3 @@
+.bundle
+    add.d r19, r7, r20 {rc=-8}
+.end

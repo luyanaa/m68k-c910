@@ -1,0 +1,201 @@
+B0:
+.bundle
+    cmp.ltu.d p20, -33, 64
+    rem.w r57, 28, r20
+    and.w r37, 1, 961722408094823522
+    cmp.ltu.w p10, -30, r41
+    pnot p7, p16
+    li @12, 15942611830977333998
+;;
+    sbc r2, p28, r0, r19, p20
+    li r34, 9
+    amominu.w r6, r7, [r63]
+    sc.d r19, r23, [r62]
+.end
+B1:
+.bundle
+    neg.d r41, r31
+    fence 
+    and.w r23, r3, -6
+    cmp.gtu.d p8, -27, -7012129006294203800
+    srl.d r7, r6, r52
+    sc.w r32, r32, [r60]
+    div.d @14, -6, 1
+    amoswap.w r53, @14, [r63]
+    cmp.geu.w p4, -2966512538073011648, -2147483648
+.end
+B2:
+.bundle
+    add.c r29, p17, r18, r41
+;;
+    cmp.eq.d p16, -1, 31
+    cmp.gt.w p10, 8692896669256509960, r37
+.end
+B3:
+.bundle
+    pand p18, p25, p23
+    ldx.h r16, [r63+r61]
+.end
+B4:
+.bundle
+    amomin.d r52, r39, [r60]
+    xor.w r17, 32, 9
+    (p0) or.d @6, -2147483648, -18
+    amomax.w r58, r63, [r63]
+.end
+B5:
+.bundle
+    ldx.d r37, [r63+r61]
+    mulhu.d r51, r6, r33
+    remu.d r54, r34, 4294967295
+    srl.w r24, r44, r43
+    sra.d r55, r39, -7
+    st.b -14, [r63-195]
+.end
+B6:
+.bundle
+    sra.w r25, r62, r16
+    st.b -9127468003441017860, [r63+1340]
+    li r5, -4128967117931823697
+    sub.d r52, r34, r12
+    stx.h r44, [r63+r61]
+    (p31) not.d r37, r19
+    (p3) neg.w r19, -15
+.end
+B7:
+.bundle
+    pmov p2, p27
+    pnot p14, p13
+    (p18) neg.w r10, r45
+    st.h 29, [r63+1098]
+.end
+B8:
+.bundle
+    sra.w r6, 30, r62
+    ldx.w r52, [r63+r61]
+    not.w r53, r31
+    (p23) or.w r30, 0, -5637042855457142827
+    ld.d @10, [r63+4]
+.end
+B9:
+.bundle
+    li @7, -171688162028713360
+    st.h.be r45, [r63-1201]
+    cmp.geu.w p8, r33, r54
+    li r50, 5
+    li @5, -1
+    not.w @11, @5
+.end
+B10:
+.bundle
+    add.c r39, p17, 3303585142551033276, r63
+.end
+B11:
+.bundle
+    sll.w r41, 29, r3
+    ld.h r8, [r63-285]
+    ldx.d @2, [r63+r61]
+    not.d r9, @2
+    sel.d r45, p23, @2, r23
+    cmp.leu.w p22, @2, r52
+;;
+    (p7) jmp B20
+.end
+B12:
+.bundle
+    mov.d @3, -1
+    cmp.gt.d p12, @3, r30
+    amoand.d @10, r9, [r62]
+    amoand.d r8, r20, [r60]
+    (p17) srl.d @11, 3126197836468924557, r49
+.end
+B13:
+.bundle
+    not.d r43, r48
+    neg.d r51, -4032705637185233420
+    adc r13, p11, -4453088695797224585, 2, p10
+    srl.d r25, r58, 13781031969155485075
+    srl.w r57, r38, r60
+    amominu.w.rl r18, r0, [r60]
+    add.c r34, p17, -1197471033774154856, -23
+    ldx.d r7, [r63+r61]
+    stx.d -868717562422665844, [r63+r61]
+.end
+B14:
+.bundle
+    sra.d r30, 17, 4294967295
+    or.d r1, r24, 2147483647
+;;
+    jmp B17
+.end
+B15:
+.bundle
+    sub.w r14, r55, 64
+    not.d @12, r50
+    (p31) and.w @9, @12, -11
+    add.c @10, p9, r1, 11576728765302088897
+    amoand.w @5, @10, [r60]
+.end
+B16:
+.bundle
+    sll.w r21, r15, -4935026431906501897
+    cmp.le.d p30, r23, -33
+    li r4, -9174044470059312056
+    neg.d r50, r15
+    mulhu.d r25, r37, -1288730658174555435
+.end
+B17:
+.bundle
+    srl.w r23, 11002568115219477418, -6
+.end
+B18:
+.bundle
+    add.c r48, p26, r19, r26
+    cmp.ne.w p28, -5, 11693996838327456236
+    add.w @7, 1, 3
+    sub.w r26, 15, 6245916611288597691
+    li r7, 7265675685461379660
+    sub.c r4, p31, @7, 10752428617415344440
+;;
+    sel.d r21, p2, @7, r26
+    sel.d @2, p18, r11, 9133613231774625359
+.end
+B19:
+.bundle
+    amomax.d.aq r11, r37, [r62]
+    xor.w r22, -30, r59
+    sel.d r42, p10, r0, 16
+    add.w r57, -904842918252115927, r8
+    lr.d.rl r6, [r63]
+    amoand.d r38, r0, [r60]
+    li @7, 18
+.end
+B20:
+.bundle
+    mul.w r23, -22, -203667824400289318
+    or.w r12, r22, r62
+    neg.d r37, 9326258214955733298
+    cmp.ltu.d p12, r41, 32
+;;
+    cmp.ne.w p24, 63, r23
+    mulhsu.d r45, -6199919536394975131, r30
+    xor.w r38, r0, -3215520995796049311
+    sra.w r9, r62, r4
+    cmp.ne.d p20, 2147483648, r23
+    sub.c @12, p23, r40, -8
+    sel.d r35, p0, -23, @12
+    mul.w r51, @12, @12
+;;
+    jmp Lend
+.end
+B21:
+.bundle
+    stx.w 2147483648, [r63+r61]
+    not.w r28, -28
+;;
+    jmp Lend
+.end
+Lend:
+.bundle
+    nop
+.end

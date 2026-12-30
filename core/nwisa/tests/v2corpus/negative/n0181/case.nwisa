@@ -1,0 +1,3 @@
+.bundle
+    add.d r9, , r6
+.end

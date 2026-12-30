@@ -1,0 +1,4 @@
+.bundle
+    add.d r12, r25, r29
+    sub.d r12, r28, r9
+.end

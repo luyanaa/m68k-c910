@@ -1,0 +1,35 @@
+
+main:
+.bundle
+    cmp.eq.d p2, r1, r2
+.end
+b1:
+.bundle
+    add.d r3, r0, 1
+;;
+    (p3) jmp bad
+.end
+b2:
+.bundle
+    add.d r4, r0, 2
+;;
+    (p2) jmp hit
+.end
+bad:
+.bundle
+    add.d r5, r0, 99
+.end
+hit:
+.bundle
+    add.d r6, r0, 3
+;;
+    (p0) jmp done
+.end
+skip_done:
+.bundle
+    add.d r7, r0, 99
+.end
+done:
+.bundle
+    nop
+.end

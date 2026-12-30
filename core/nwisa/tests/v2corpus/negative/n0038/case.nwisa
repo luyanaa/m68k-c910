@@ -1,0 +1,3 @@
+.bundle
+    lr.w.be r15, [r3]
+.end

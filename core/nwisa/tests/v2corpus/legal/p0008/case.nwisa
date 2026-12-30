@@ -1,0 +1,261 @@
+B0:
+.bundle
+    sra.d r47, 4, r7
+    sll.w r28, r0, r43
+    not.w r18, 9223372036854775807
+    li r45, -4110223591408576905
+    sub.c r39, p6, r43, r60
+    sel.d @12, p19, -1, -2
+.end
+B1:
+.bundle
+    add.c r52, p15, 14520067140494754681, -33
+    or.w r18, 13864807336360912201, 15852790140384757973
+    amoor.d.aq r38, r25, [r63]
+    sc.w r25, r51, [r60]
+    li @12, 30
+    (p6) srl.d r30, r49, @12
+    ld.h.aq r47, [r63+1044]
+    ifence 
+    and.d @5, r48, @12
+.end
+B2:
+.bundle
+    pmov p29, p13
+    srl.w r3, r0, r47
+    (p5) sub.w r13, r54, r44
+    st.h r16, [r63+480]
+;;
+    or.w r13, -8, -31
+.end
+B3:
+.bundle
+    sll.w @15, 9117010071432735155, -9049831832701126606
+    mov.w r33, -23
+    li r47, 23
+    sel.d r43, p15, r51, r32
+    rem.w r5, 8, -15
+    mulhu.d r26, 16214565869060931214, 18446744073709551615
+    stx.w @15, [r63+r61]
+    sel.d r23, p16, 1676409165533424466, r11
+;;
+    xor.w r47, -20, 9734014238653650195
+.end
+B4:
+.bundle
+    amoxor.d r59, r32, [r62]
+    ld.d r38, [r63+2047]
+    and.d r36, -9223372036854775808, -15
+    (p13) xor.d r46, -6, -21
+    ifence 
+    pnot p29, p25
+    ld.hu.aq @9, [r63-1091]
+    (p5) sub.w r47, r31, r53
+;;
+    mulhu.d r47, 15205426852812546282, @9
+    por p6, p29, p9
+    amomin.d @10, r2, [r60]
+;;
+    pxor p7, p6, p6
+.end
+B5:
+.bundle
+    sll.w r42, r57, -4
+    (p11) neg.d r22, 26
+    and.w r58, -3039439111836431051, 25
+    (p12) sll.w r25, 31, r61
+    cmp.lt.d p28, r57, 25
+    mulhsu.d r20, 9223372036854775807, r18
+.end
+B6:
+.bundle
+    ld.h.rl r38, [r63+2047]
+    srl.w r26, -31, 15187796304355482833
+    cmp.ge.d p18, 9223372036854775807, -6489802392279510676
+    sub.d r16, -7, -13
+.end
+B7:
+.bundle
+    amomin.d r37, r49, [r60]
+    mul.d r40, r22, r24
+    mulh.d @4, 9515148700126764933, 5367329946517922353
+    pand p27, p0, p12
+    add.c @6, p7, r25, r17
+    cmp.gt.w p30, r4, r48
+    amoadd.w r47, r1, [r60]
+    amomax.d @10, r58, [r62]
+    amominu.w r9, r62, [r60]
+    sel.d r13, p26, @6, r15
+    por p3, p3, p0
+    st.h.rl r8, [r63-1169]
+.end
+B8:
+.bundle
+    (p28) srl.w r10, r61, -8337374637751982173
+    li r53, 10536616095344273197
+    mulhu.d r44, 31, r24
+.end
+B9:
+.bundle
+    cmp.ne.d p30, r4, -31
+    sub.c r37, p10, 12, r0
+    rem.w r27, r25, -1
+    stx.b r22, [r63+r61]
+    st.h -20, [r63+965]
+    (p18) srl.d r9, r4, 3541944892303283810
+    cmp.le.d p8, r14, -3
+    stx.h r61, [r63+r61]
+    cmp.ne.w p24, 15601275566420169699, 7238627702403939897
+.end
+B10:
+.bundle
+    sbc r32, p20, 21, -29, p10
+    li @6, 3751724437842180639
+    mulhu.d r7, 2947194687532002186, r63
+    li r48, 13526582918937154880
+    (p18) mov.w r33, @6
+    sel.d r14, p18, r63, r44
+    (p13) neg.w r21, r36
+    li r38, -1
+.end
+B11:
+.bundle
+    cmp.gt.w p22, 27, r57
+    cmp.geu.w p14, 12852330794891204434, 0
+    ldx.w r17, [r63+r61]
+.end
+B12:
+.bundle
+    ld.b.aq @9, [r63+2047]
+    xor.d r41, r48, r52
+    sll.d r24, r58, r0
+    not.d @0, -10
+    or.w @12, r0, @9
+    sra.w @15, @0, 1
+.end
+B13:
+.bundle
+    st.d r2, [r63-460]
+.end
+B14:
+.bundle
+    adc @7, p23, r45, r39, p5
+    li r44, -21
+    amoor.w r24, r30, [r62]
+    fence 
+    mov.w r6, @7
+    st.w 21, [r63-389]
+    ifence 
+    mulh.d @6, @7, @7
+    mov.w r22, @7
+    remu.w r28, -2, 65
+    sel.d r5, p27, r8, r21
+;;
+    call F0
+.end
+B15:
+.bundle
+    li r41, 27
+.end
+B16:
+.bundle
+    stx.d 28, [r63+r61]
+.end
+B17:
+.bundle
+    amomin.w.rl r6, r60, [r60]
+    amoadd.w r18, r4, [r60]
+    stx.d.aq r49, [r63+r61]
+    amoxor.w r17, r49, [r60]
+    cmp.le.w p22, 15109849842328614221, r3
+    li r37, 29
+    (p31) neg.d r46, 2739493210595480052
+    ld.b r26, [r63+1224]
+    adc @14, p9, r55, 11, p27
+    amomax.d.aq @5, r4, [r63]
+    cmp.le.d p14, 4294967295, r7
+    st.w.aq 11283426250101151567, [r63+1078]
+.end
+B18:
+.bundle
+    (p4) neg.d r48, -3
+    amoswap.w r30, r4, [r62]
+    cmp.ltu.d p20, -18, 31
+    pmov p14, p31
+.end
+B19:
+.bundle
+    mov.w r13, r63
+;;
+    (p13) call F0
+.end
+B20:
+.bundle
+    cmp.gtu.w p8, r37, r29
+    stx.b r0, [r63+r61]
+;;
+    cmp.lt.d p8, -3, 3
+    rem.w r30, r24, -714864054968476013
+    st.w 21, [r63-389]
+    st.d 11, [r63+754]
+    ld.w r51, [r63-739]
+    xor.d r11, 17917068952577472895, r56
+    sub.w @8, r43, r56
+    not.d r17, 6090194058555784755
+;;
+    sub.c r11, p29, @8, r58
+.end
+B21:
+.bundle
+    stx.w r9, [r63+r61]
+    xor.d @4, 0, r22
+    (p3) or.w r14, r24, r33
+    sub.c r53, p18, r33, r43
+    (p15) sll.w r24, r30, 127
+    pnot p24, p19
+.end
+B22:
+.bundle
+    sll.d @9, r19, 8
+    sll.w r4, r19, @9
+    or.d @4, -1, @9
+    li r34, -2
+    cmp.gt.d p2, @9, @4
+    add.c @3, p12, @4, r27
+.end
+B23:
+.bundle
+    add.c r3, p18, -2, 1887131405715181177
+    pmov p25, p0
+    add.c r28, p28, 17210177520965681656, r27
+    mov.d @13, r0
+    cmp.gtu.d p12, 13407132745606309869, -28
+;;
+    por p17, p25, p11
+    st.d 30, [r63-4]
+    (p5) sub.w r20, -8, r6
+    st.b r16, [r63+193]
+;;
+    jmp Lend
+.end
+F0:
+.bundle
+    rem.w r0, r13, r21
+    cmp.le.d p4, r10, 22
+    st.d 7, [r63+1196]
+;;
+    ret
+.end
+F1:
+.bundle
+    amoor.d r40, r58, [r63]
+    pnot p22, p3
+    amoor.w r0, r2, [r60]
+    sra.d r57, r26, r43
+;;
+    ret
+.end
+Lend:
+.bundle
+    nop
+.end

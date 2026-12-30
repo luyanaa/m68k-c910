@@ -1,0 +1,22 @@
+.bundle
+    mul.w r20, r1, r2
+    mul.w r21, r3, r4
+    mul.w r22, r8, r9
+    mul.w r23, r8, r3
+    mul.d r24, r4, r4
+    mul.d r25, r3, r3
+;;
+    mul.d r20, r5, r5
+    mul.d r21, r10, r11
+    mulh.d r22, r4, r4
+    mulh.d r23, r3, r5
+    mulh.d r24, r11, r11
+    mulhu.d r25, r3, r3
+.end
+.bundle
+    mulhu.d r20, r4, r5
+    mulhu.d r21, r11, r11
+    mulhsu.d r22, r4, r3
+    mulhsu.d r23, r3, r4
+    mulhsu.d r24, r5, r11
+.end

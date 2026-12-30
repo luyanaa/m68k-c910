@@ -1,0 +1,8 @@
+
+.bundle
+    lr.d r1, [r10]
+;;
+    sc.d r2, r11, [r10]
+;;
+    ld.d r3, [r10]
+.end

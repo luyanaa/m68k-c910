@@ -1,0 +1,24 @@
+.bundle
+    ldx.b r10, [r4+r5]
+    ldx.bu r11, [r4+r5]
+    ldx.h r12, [r4+r5]
+    ldx.hu r13, [r4+r5]
+    ldx.w r14, [r4+r5]
+    ldx.wu r15, [r4+r5]
+    ldx.d r16, [r4+r5]
+    stx.b r2, [r4+r5]
+    stx.h r2, [r4+r5]
+    stx.w r2, [r4+r5]
+    stx.d r2, [r4+r5]
+    ldx.w r17, [r4+r8]
+    ldx.d r18, [r4+r8]
+.end
+.bundle
+    stx.h r2, [r4+r8]
+    stx.d r2, [r4+r8]
+.end
+
+.bundle
+    ld.d r30, [r4+3]
+    ld.d r32, [r4+0]
+.end

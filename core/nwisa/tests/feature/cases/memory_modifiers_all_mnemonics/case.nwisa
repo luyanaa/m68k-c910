@@ -1,0 +1,22 @@
+.bundle
+    ld.d.be r10, [r4+0]
+    ld.d.aq r11, [r4+0]
+    ld.d.rl r12, [r4+0]
+    ld.d.so r13, [r4+0]
+    ldx.d.be r14, [r4+r8]
+    ldx.d.aq r15, [r4+r8]
+    ldx.d.rl r16, [r4+r8]
+    ldx.d.so r17, [r4+r8]
+    st.d.be r2, [r4+0]
+    st.d.aq r2, [r4+0]
+    st.d.rl r2, [r4+0]
+    st.d.so r2, [r4+0]
+    stx.d.be r2, [r4+r8]
+.end
+.bundle
+    stx.d.aq r2, [r4+r8]
+    stx.d.rl r2, [r4+r8]
+    stx.d.so r2, [r4+r8]
+    ld.d.be.aq r40, [r4+0]
+    st.w.be.rl r2, [r4+0]
+.end

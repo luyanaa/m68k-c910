@@ -1,0 +1,3 @@
+.bundle
+    ld.d r13, [r1+r10]
+.end

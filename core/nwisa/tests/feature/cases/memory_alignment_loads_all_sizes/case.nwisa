@@ -1,0 +1,26 @@
+.bundle
+    ld.b r10, [r1+0]
+    ld.bu r11, [r1+0]
+    ld.h r12, [r1+0]
+    ld.h r13, [r1+1]
+    ld.hu r14, [r1+0]
+    ld.hu r15, [r1+1]
+    ld.w r16, [r1+0]
+    ld.w r17, [r1+1]
+    ld.w r18, [r1+2]
+    ld.w r19, [r1+3]
+    ld.wu r20, [r1+0]
+    ld.wu r21, [r1+1]
+    ld.wu r22, [r1+2]
+.end
+.bundle
+    ld.wu r23, [r1+3]
+    ld.d r24, [r1+0]
+    ld.d r25, [r1+1]
+    ld.d r26, [r1+2]
+    ld.d r27, [r1+3]
+    ld.d r28, [r1+4]
+    ld.d r29, [r1+5]
+    ld.d r30, [r1+6]
+    ld.d r32, [r1+7]
+.end

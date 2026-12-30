@@ -1,0 +1,4 @@
+.bundle
+    cmp.eq.d p20, r21, r9
+    pmov p20, p0
+.end

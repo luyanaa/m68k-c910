@@ -1,0 +1,4 @@
+
+.bundle
+    add.d r1, r2, r3 ;; add.d r4, r5, r6
+.end

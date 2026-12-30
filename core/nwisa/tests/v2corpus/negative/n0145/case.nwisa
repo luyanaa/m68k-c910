@@ -1,0 +1,3 @@
+.bundle
+    (p6) lr.d r23, [r29]
+.end

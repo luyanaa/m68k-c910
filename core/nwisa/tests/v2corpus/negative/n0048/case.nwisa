@@ -1,0 +1,5 @@
+.bundle
+    jmp lbl_a
+;;
+    nop
+.end

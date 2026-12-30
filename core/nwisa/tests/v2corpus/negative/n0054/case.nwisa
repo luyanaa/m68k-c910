@@ -1,0 +1,3 @@
+.bundle
+    blorp r16, r7, r26
+.end

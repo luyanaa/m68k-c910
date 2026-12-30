@@ -1,0 +1,3 @@
+.bundle
+    (p17) lr.d r27, [r28]
+.end

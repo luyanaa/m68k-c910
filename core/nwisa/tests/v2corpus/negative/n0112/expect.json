@@ -1,0 +1,8 @@
+{
+  "error_codes": [
+    "E_FORMAT_NO_FIT"
+  ],
+  "provider": {
+    "max_ops_per_group": 1
+  }
+}

@@ -1,0 +1,4 @@
+.bundle
+    add.d r23, @0, r20
+    add.d @0, r18, r9
+.end

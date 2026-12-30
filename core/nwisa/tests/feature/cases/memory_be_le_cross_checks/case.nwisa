@@ -1,0 +1,40 @@
+
+.bundle
+    ld.b r10, [r1+0]
+    ld.bu r11, [r1+0]
+    ld.b.be r12, [r1+0]
+    ld.bu.be r13, [r1+0]
+    ld.h r14, [r1+0]
+    ld.hu r15, [r1+0]
+    ld.h.be r16, [r1+0]
+    ld.hu.be r17, [r1+0]
+    ld.w r18, [r1+0]
+    ld.wu r19, [r1+0]
+    ld.w.be r20, [r1+0]
+    ld.wu.be r21, [r1+0]
+.end
+.bundle
+    ld.d r22, [r1+0]
+    ld.d.be r23, [r1+0]
+;;
+    st.d r2, [r4+0]
+    st.d.be r3, [r4+8]
+    st.w r2, [r4+16]
+    st.w.be r3, [r4+20]
+    st.h r2, [r4+24]
+    st.h.be r3, [r4+26]
+    st.b r2, [r4+28]
+    st.b.be r3, [r4+29]
+.end
+.bundle
+    ld.d r24, [r4+0]
+    ld.d r25, [r4+8]
+    ld.d.be r26, [r4+0]
+    ld.d.be r27, [r4+8]
+    ld.wu r28, [r4+16]
+    ld.wu r29, [r4+20]
+    ld.hu r30, [r4+24]
+    ld.hu r32, [r4+26]
+    ld.bu r33, [r4+28]
+    ld.bu r34, [r4+29]
+.end

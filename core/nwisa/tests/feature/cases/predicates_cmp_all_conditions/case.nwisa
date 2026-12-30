@@ -1,0 +1,32 @@
+
+.bundle
+    cmp.eq.d p2, r1, r2
+    cmp.ne.d p4, r1, r2
+    cmp.lt.d p6, r1, r2
+    cmp.le.d p8, r1, r2
+    cmp.gt.d p10, r1, r2
+    cmp.ge.d p12, r1, r2
+    cmp.ltu.d p14, r1, r2
+    cmp.leu.d p16, r1, r2
+    cmp.gtu.d p18, r1, r2
+    cmp.geu.d p20, r1, r2
+.end
+.bundle
+    cmp.eq.w p2, r3, r4
+    cmp.ne.w p4, r3, r4
+    cmp.lt.w p6, r3, r4
+    cmp.le.w p8, r3, r4
+    cmp.gt.w p10, r3, r4
+    cmp.ge.w p12, r3, r4
+    cmp.ltu.w p14, r3, r4
+    cmp.leu.w p16, r3, r4
+    cmp.gtu.w p18, r3, r4
+    cmp.geu.w p20, r3, r4
+.end
+.bundle
+    cmp.eq.w p22, r5, r6
+    cmp.eq.d p24, r5, r6
+    cmp.lt.w p26, r7, r8
+    cmp.ltu.w p28, r7, r8
+    cmp.lt.d p30, r1, r2
+.end

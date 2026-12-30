@@ -1,0 +1,7 @@
+
+.bundle
+    add.d r1, r0, 3
+    st.d r5, [r2+0]
+    add.d r3, r0, 4
+    ld.d r4, [r2+16]
+.end

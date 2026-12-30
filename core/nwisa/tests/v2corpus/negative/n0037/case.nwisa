@@ -1,0 +1,4 @@
+.isa zzz
+.bundle
+    nop
+.end

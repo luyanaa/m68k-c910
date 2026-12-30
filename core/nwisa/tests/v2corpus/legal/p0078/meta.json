@@ -1,0 +1,16 @@
+{
+  "bundle_count": 74,
+  "call_count": 1,
+  "case": "legal/p0078",
+  "catalog_id": "logical-0",
+  "generator_config_profile": "constrained-random-v1",
+  "generator_version": "nwisa-gen-1.0.0",
+  "kind": "cf",
+  "label": "p0078",
+  "loop_iterations": null,
+  "op_count": 465,
+  "record_count": 69,
+  "seed": 1930666140,
+  "spec_hash": "baa6d69712b6364e844805b976b8be5ba1328b8d188b16a9dd8de0170f35854d",
+  "spec_version": "nwisa-v0.4.1-semantic-freeze"
+}

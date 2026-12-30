@@ -1,0 +1,3 @@
+.bundle
+    (p30) sel.d r26, p15, r24, r9
+.end

@@ -1,0 +1,22 @@
+
+.bundle
+    (p3) call func
+.end
+after_false:
+.bundle
+    add.d r1, r0, 5
+;;
+    (p2) call func
+.end
+after_true:
+.bundle
+    add.d r2, r0, 7
+;;
+    ebreak
+.end
+func:
+.bundle
+    add.d r3, r3, 1
+;;
+    ret
+.end

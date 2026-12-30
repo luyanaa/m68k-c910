@@ -1,0 +1,6 @@
+
+.bundle
+    sc.w r1, r2, [r3]
+;;
+    amoand.w r4, r2, [r3]
+.end

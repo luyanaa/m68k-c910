@@ -1,0 +1,3 @@
+.bundle
+    add.d.zz r10, r6, r28
+.end

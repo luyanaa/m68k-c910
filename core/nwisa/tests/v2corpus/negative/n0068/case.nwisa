@@ -1,0 +1,6 @@
+.bundle
+    li @11, 25
+.end
+.bundle
+    add.d r25, @11, r0
+.end

@@ -1,0 +1,10 @@
+
+.bundle
+    add.d r1, r0, 9
+;;
+    ebreak
+.end
+next:
+.bundle
+    add.d r2, r0, 1
+.end

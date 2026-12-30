@@ -1,0 +1,4 @@
+.bundle
+    cmp.eq.d p26, r11, r29
+    (p26) add.d r15, r17, r11
+.end

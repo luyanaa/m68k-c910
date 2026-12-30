@@ -1,0 +1,3 @@
+.bundle
+    lr.d r20, [r9+0]
+.end

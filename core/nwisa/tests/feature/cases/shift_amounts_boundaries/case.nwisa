@@ -1,0 +1,190 @@
+.bundle
+    sll.d r20, r1, 0
+    sll.d r21, r1, 1
+    sll.d r22, r1, 31
+    sll.d r23, r1, 32
+    sll.d r24, r1, 33
+;;
+    sll.d r25, r1, 63
+    sll.d r26, r1, 64
+    sll.d r27, r1, 65
+    sll.d r28, r1, 127
+    sll.d r29, r1, -1
+.end
+.bundle
+    sll.w r30, r1, 0
+    sll.w r32, r1, 1
+    sll.w r20, r1, 31
+    sll.w r21, r1, 32
+    sll.w r22, r1, 33
+;;
+    sll.w r23, r1, 63
+    sll.w r24, r1, 64
+    sll.w r25, r1, 65
+    sll.w r26, r1, 127
+    sll.w r27, r1, -1
+.end
+.bundle
+    srl.d r28, r1, 0
+    srl.d r29, r1, 1
+    srl.d r30, r1, 31
+    srl.d r32, r1, 32
+    srl.d r20, r1, 33
+;;
+    srl.d r21, r1, 63
+    srl.d r22, r1, 64
+    srl.d r23, r1, 65
+    srl.d r24, r1, 127
+    srl.d r25, r1, -1
+.end
+.bundle
+    srl.w r26, r1, 0
+    srl.w r27, r1, 1
+    srl.w r28, r1, 31
+    srl.w r29, r1, 32
+    srl.w r30, r1, 33
+;;
+    srl.w r32, r1, 63
+    srl.w r20, r1, 64
+    srl.w r21, r1, 65
+    srl.w r22, r1, 127
+    srl.w r23, r1, -1
+.end
+.bundle
+    sra.d r24, r1, 0
+    sra.d r25, r1, 1
+    sra.d r26, r1, 31
+    sra.d r27, r1, 32
+    sra.d r28, r1, 33
+;;
+    sra.d r29, r1, 63
+    sra.d r30, r1, 64
+    sra.d r32, r1, 65
+    sra.d r20, r1, 127
+    sra.d r21, r1, -1
+.end
+.bundle
+    sra.w r22, r1, 0
+    sra.w r23, r1, 1
+    sra.w r24, r1, 31
+    sra.w r25, r1, 32
+    sra.w r26, r1, 33
+;;
+    sra.w r27, r1, 63
+    sra.w r28, r1, 64
+    sra.w r29, r1, 65
+    sra.w r30, r1, 127
+    sra.w r32, r1, -1
+;;
+    sll.d r20, r1, r2
+;;
+    sll.d r21, r1, r3
+;;
+    sll.d r22, r1, r4
+.end
+.bundle
+    sll.d r23, r1, r5
+;;
+    sll.d r24, r1, r6
+;;
+    sll.d r25, r1, r7
+;;
+    sll.d r26, r1, r8
+;;
+    sll.d r27, r1, r9
+;;
+    sll.d r28, r1, r11
+;;
+    sll.w r29, r1, r2
+;;
+    sll.w r30, r1, r3
+;;
+    sll.w r32, r1, r4
+;;
+    sll.w r20, r1, r5
+;;
+    sll.w r21, r1, r6
+;;
+    sll.w r22, r1, r7
+;;
+    sll.w r23, r1, r8
+.end
+.bundle
+    sll.w r24, r1, r9
+;;
+    sll.w r25, r1, r11
+;;
+    srl.d r26, r1, r2
+;;
+    srl.d r27, r1, r3
+;;
+    srl.d r28, r1, r4
+;;
+    srl.d r29, r1, r5
+;;
+    srl.d r30, r1, r6
+;;
+    srl.d r32, r1, r7
+;;
+    srl.d r20, r1, r8
+;;
+    srl.d r21, r1, r9
+;;
+    srl.d r22, r1, r11
+;;
+    srl.w r23, r1, r2
+;;
+    srl.w r24, r1, r3
+.end
+.bundle
+    srl.w r25, r1, r4
+;;
+    srl.w r26, r1, r5
+;;
+    srl.w r27, r1, r6
+;;
+    srl.w r28, r1, r7
+;;
+    srl.w r29, r1, r8
+;;
+    srl.w r30, r1, r9
+;;
+    srl.w r32, r1, r11
+;;
+    sra.d r20, r1, r2
+;;
+    sra.d r21, r1, r3
+;;
+    sra.d r22, r1, r4
+;;
+    sra.d r23, r1, r5
+;;
+    sra.d r24, r1, r6
+;;
+    sra.d r25, r1, r7
+.end
+.bundle
+    sra.d r26, r1, r8
+;;
+    sra.d r27, r1, r9
+;;
+    sra.d r28, r1, r11
+;;
+    sra.w r29, r1, r2
+;;
+    sra.w r30, r1, r3
+;;
+    sra.w r32, r1, r4
+;;
+    sra.w r20, r1, r5
+;;
+    sra.w r21, r1, r6
+;;
+    sra.w r22, r1, r7
+;;
+    sra.w r23, r1, r8
+;;
+    sra.w r24, r1, r9
+;;
+    sra.w r25, r1, r11
+.end

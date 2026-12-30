@@ -1,0 +1,4 @@
+.isa base,s
+.bundle
+    nop
+.end

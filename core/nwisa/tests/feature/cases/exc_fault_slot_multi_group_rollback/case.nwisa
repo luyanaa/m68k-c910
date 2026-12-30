@@ -1,0 +1,13 @@
+
+.bundle
+    add.d r5, r0, 1
+    li r6, 7
+;;
+    cmp.eq.d p2, r5, r6
+    st.d r5, [r2+0]
+    st.d r6, [r2+8]
+;;
+    ld.d r7, [r2+0]
+    nop
+    ld.d r8, [r2+16]
+.end

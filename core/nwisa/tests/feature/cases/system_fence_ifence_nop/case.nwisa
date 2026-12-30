@@ -1,0 +1,11 @@
+
+.bundle
+    fence
+    ifence
+    nop
+;;
+    li r1, 0x2a
+.end
+.bundle
+    nop
+.end

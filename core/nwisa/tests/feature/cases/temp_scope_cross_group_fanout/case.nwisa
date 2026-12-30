@@ -1,0 +1,21 @@
+
+.bundle
+    li @0, 11
+    add.d @1, @0, @0
+;;
+    add.d @2, @1, @0
+    add.d @3, @0, @1
+;;
+    add.d r1, @2, @3
+    add.d r2, @2, @2
+    add.d r3, @0, @3
+.end
+.bundle
+    li @0, 22
+;;
+    add.d r4, @0, r0
+;;
+    add.d @7, r4, r0
+;;
+    add.d r5, @7, @0
+.end

@@ -1,0 +1,3 @@
+.bundle
+    (p13) st.d r27, [r2+0]
+.end

@@ -1,0 +1,11 @@
+
+.bundle
+    add.d r1, r0, 5
+;;
+    st.d r1, [r2+0]
+    syscall
+.end
+next:
+.bundle
+    nop
+.end

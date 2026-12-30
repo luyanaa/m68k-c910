@@ -1,0 +1,3 @@
+.bundle
+    amoor.d r23, -16, [r12]
+.end

@@ -1,0 +1,9 @@
+
+.bundle
+    li r1, 5
+    li r2, 5
+;;
+    cmp.eq.d p2, r1, r2
+;;
+    cmp.lt.d p4, r1, r2
+.end

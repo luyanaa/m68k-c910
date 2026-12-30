@@ -1,0 +1,26 @@
+.bundle
+    st.b r2, [r1+0]
+    st.h r2, [r1+0]
+    st.h r2, [r1+1]
+    st.w r2, [r1+0]
+    st.w r2, [r1+1]
+    st.w r2, [r1+2]
+    st.w r2, [r1+3]
+    st.d r2, [r1+0]
+    st.d r2, [r1+1]
+    st.d r2, [r1+2]
+    st.d r2, [r1+3]
+    st.d r2, [r1+4]
+    st.d r2, [r1+5]
+.end
+.bundle
+    st.d r2, [r1+6]
+    st.d r2, [r1+7]
+.end
+
+.bundle
+    ld.d r10, [r1+0]
+    ld.d r11, [r1+8]
+    ld.h r12, [r1+1]
+    ld.wu r13, [r1+3]
+.end

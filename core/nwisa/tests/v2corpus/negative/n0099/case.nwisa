@@ -1,0 +1,3 @@
+.bundle
+    amoand.d.be r29, r22, [r10]
+.end

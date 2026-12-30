@@ -1,0 +1,22 @@
+.bundle
+    amoswap.w.aq r1, r20, [r40]
+    amoswap.d.rl r2, r21, [r41]
+    amoadd.w.aq r3, r20, [r40]
+    amoadd.d.rl r4, r21, [r41]
+    amoand.w.aq r5, r20, [r40]
+    amoand.d.rl r6, r21, [r41]
+    amoor.w.aq r7, r20, [r40]
+    amoor.d.rl r8, r21, [r41]
+    amoxor.w.aq r9, r20, [r40]
+    amoxor.d.rl r10, r21, [r41]
+    amomin.w.aq r11, r20, [r40]
+    amomin.d.rl r12, r21, [r41]
+    amomax.w.aq r13, r20, [r40]
+.end
+.bundle
+    amomax.d.rl r14, r21, [r41]
+    amominu.w.aq r15, r20, [r40]
+    amominu.d.rl r16, r21, [r41]
+    amomaxu.w.aq r17, r20, [r40]
+    amomaxu.d.rl r18, r21, [r41]
+.end

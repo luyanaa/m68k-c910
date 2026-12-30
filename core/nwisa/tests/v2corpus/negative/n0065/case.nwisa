@@ -1,0 +1,4 @@
+.bundle
+    cmp.eq.d p6, r24, r7
+    pmov p6, p0
+.end

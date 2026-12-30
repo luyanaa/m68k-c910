@@ -1,0 +1,3 @@
+.bundle
+    ld.d r26, [r14+0
+.end

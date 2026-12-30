@@ -1,0 +1,26 @@
+
+.bundle
+    pand p10, p2, p3
+    pand p11, p4, p5
+    pand p12, p6, p7
+    por p13, p2, p3
+    por p14, p8, p9
+    pxor p15, p2, p3
+    pxor p16, p6, p7
+    pnot p17, p2
+    pnot p18, p6
+    pmov p19, p3
+    pmov p20, p8
+    pnot p21, p0
+    pmov p22, p0
+.end
+.bundle
+    pand p24, p0, p3
+    por p25, p0, p2
+    pxor p26, p4, p4
+    pmov p27, p17
+    pnot p28, p17
+    pand p29, p6, p7
+    por p30, p8, p9
+    pxor p31, p2, p3
+.end

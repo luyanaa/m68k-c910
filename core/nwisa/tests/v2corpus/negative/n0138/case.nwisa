@@ -1,0 +1,3 @@
+.bundle
+    sub.c r20, p0, r18, r19
+.end

@@ -1,0 +1,4 @@
+.isa base,p
+.bundle
+    li @9, -3
+.end

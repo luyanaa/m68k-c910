@@ -1,0 +1,3 @@
+.bundle
+    (p8) ld.w r20, [r21+0]
+.end

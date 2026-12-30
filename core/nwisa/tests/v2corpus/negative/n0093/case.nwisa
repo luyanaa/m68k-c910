@@ -1,0 +1,3 @@
+.bundle
+    ld.d r21, [r29+r5]
+.end

@@ -1,0 +1,3 @@
+.bundle
+    (@5) add.d r6, r5, r20
+.end

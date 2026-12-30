@@ -1,0 +1,19 @@
+
+.bundle
+    (p2) add.w r1, r10, r11
+    (p3) sub.w r2, r10, r11
+    (p2) and.d r3, r10, r11
+    (p3) or.d r4, r10, r11
+    (p2) xor.d r5, r10, r11
+    (p3) not.d r6, r10
+    (p2) sll.d r7, r10, r11
+    (p3) srl.d r8, r10, r11
+    (p2) sra.d r9, r10, r11
+    (p3) neg.w r12, r10
+    (p2) mov.d r13, r10
+.end
+.bundle
+    (p0) add.d r20, r0, 5
+    (!p2) add.d r21, r0, 6
+    (!p3) add.d r22, r0, 7
+.end

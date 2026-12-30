@@ -1,0 +1,3 @@
+.bundle
+    ld.d r12, [r29-3375]
+.end

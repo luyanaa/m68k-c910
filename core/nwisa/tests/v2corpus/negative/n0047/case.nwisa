@@ -1,0 +1,4 @@
+.bundle
+    jmp lbl_a
+    call lbl_b
+.end

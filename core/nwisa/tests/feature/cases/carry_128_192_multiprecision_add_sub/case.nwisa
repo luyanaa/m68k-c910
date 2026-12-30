@@ -1,0 +1,22 @@
+
+.bundle
+    add.c r10, p2, r20, r30
+;;
+    adc r11, p3, r21, r31, p2
+;;
+    adc r12, p4, r22, r32, p3
+.end
+.bundle
+    sub.c r13, p5, r20, r30
+;;
+    sbc r14, p6, r21, r32, p5
+;;
+    sbc r15, p7, r22, r31, p6
+.end
+.bundle
+    sub.c r16, p8, r23, r26
+;;
+    sbc r17, p9, r24, r27, p8
+;;
+    sbc r18, p10, r25, r28, p9
+.end

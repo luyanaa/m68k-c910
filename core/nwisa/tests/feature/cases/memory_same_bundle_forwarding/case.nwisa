@@ -1,0 +1,21 @@
+
+.bundle
+    st.b r2, [r1+1]
+    st.w r3, [r1+2]
+;;
+    ld.h r10, [r1+0]
+    ld.d r11, [r1+0]
+    st.d r2, [r1+0]
+;;
+    ld.d r12, [r1+0]
+.end
+.bundle
+    st.b r2, [r1+4]
+    st.b r3, [r1+4]
+    st.w r2, [r1+16]
+    ld.w r13, [r1+16]
+;;
+    ld.bu r14, [r1+4]
+;;
+    ld.wu r15, [r1+16]
+.end

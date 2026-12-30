@@ -1,0 +1,29 @@
+
+main:
+.bundle
+    call outer
+.end
+after_outer:
+.bundle
+    add.d r1, r0, 1
+;;
+    ebreak
+.end
+outer:
+.bundle
+    mov.d r10, r31
+;;
+    call inner
+.end
+after_inner:
+.bundle
+    mov.d r31, r10
+;;
+    ret
+.end
+inner:
+.bundle
+    add.d r2, r0, 2
+;;
+    ret
+.end

@@ -1,0 +1,4 @@
+.bundle
+    cmp.eq.d p20, r10, r19
+    cmp.ne.d p20, r6, r4
+.end

@@ -1,0 +1,3 @@
+.bundle
+    amomin.d r16, -11, [r5]
+.end

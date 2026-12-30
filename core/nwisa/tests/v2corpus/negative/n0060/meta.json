@@ -1,0 +1,14 @@
+{
+  "case": "negative/n0060",
+  "catalog_id": "logical-0",
+  "expected_error_codes": [
+    "E_SYNTAX"
+  ],
+  "generator_version": "nwisa-gen-1.0.0",
+  "label": "n0060",
+  "mutation": "syntax_label_colon_inline",
+  "provider": null,
+  "seed": 1931523601,
+  "spec_hash": "baa6d69712b6364e844805b976b8be5ba1328b8d188b16a9dd8de0170f35854d",
+  "spec_version": "nwisa-v0.4.1-semantic-freeze"
+}

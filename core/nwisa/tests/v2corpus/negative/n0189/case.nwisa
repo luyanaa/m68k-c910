@@ -1,0 +1,4 @@
+.bundle
+    li @14, -3
+    add.d @14, r26, r10
+.end
