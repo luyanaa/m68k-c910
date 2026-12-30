@@ -1,7 +1,8 @@
 # INTEGRATION4 契约：Pass 2c pipe3/pipe4（LSIQ 双发射口）控制面 cutover
 
-状态：**草案 v0.2（2026-12-30）**，未冻结。v0.2：R recon 回填 §3/§8，
-E15 SC 侧信道终裁 + §8b mux 约束。冻结前置条件见 §9。
+状态：**草案 v0.3（2026-12-30）**，未冻结。v0.3：oracle 初审 NO-GO 修订——
+§1.1 cp0/SC 文本修正、§1.1-4 piece-role 冻结表、§3 增补四偏差、
+§9/§10 前置条件与 lane 重构。§2/§4/§5/§6 修订待 2c-A/2c-G 返回。冻结前置条件见 §9。
 本契约格式沿用 INTEGRATION2/3 模板。Pass 2a（pipe2）与 2b（pipe0+1）均已
 signoff（tag `pass2a-phase1-signoff`、`pass2b-signoff`），其 oracle 先例
 全部适用，不重复抄写，引用 `INTEGRATION2-CONTRACT.md` §7 与
@@ -61,20 +62,37 @@ opcode 字段删除；legacy decoder 删除；LSU 内部行为变更；时序签
 
 ### 1.1 新增复杂性（相对 2a/2b 的增量挑战，冻结时必须逐条处置）
 
-1. **cp0 广播输入依赖**：`inst_share` 依赖 `cp0_lsu_fencerw_broad_dis`/
-   `cp0_lsu_fencei_broad_dis`/`cp0_lsu_tlb_broad_dis` 运行时配置位。
-   canonical 载荷是静态的——**mapper 必须接受 cp0 输入并复刻该组合逻辑**
-   （沿用 pipe0 expt_vld 覆盖先例：mapper 输入不止 payload）。
-2. **SC dst_preg 元数据**（recon §8.3c-1 未决歧义）：sc.w/sc.d 的
-   icc/inst_mode/fence_mode 取自物理分配 tag 位，疑似 RTL 陈迹或重载误用。
-   **处置冻结为 §8**。
+1. **cp0 广播输入依赖**（oracle Q2 裁决，2026-12-30）：`inst_share` 依赖
+   `cp0_lsu_fencerw_broad_dis`/`cp0_lsu_fencei_broad_dis`/`cp0_lsu_tlb_broad_dis`
+   运行时配置位。**cp0 位不进载荷、不做打包时快照**——它们是 RF 边界同拍
+   组合输入：p4map 接受 3 路活 cp0 输入并复刻组合逻辑
+   `inst_share = f(canonical 操作意图, cp0)`。无新竞态：legacy decoder 与
+   mapper 同为 RF 边界组合逻辑、同拍见同一组活线网；CP0 写穿越中也不分裂。
+   detector 无需独立 cp0 端口（比对的 legacy 本身已含 cp0 依赖）。
+   穷举证明必须对受影响行（FENCE/FENCE_I/SFENCE）覆盖**全部 8 种 cp0 组合**。
+   ⚠ 修正：cp0 输入是一类**新的** mapper 输入，pipe0 expt_vld 先例不成立
+   （pipe3/4 无 expt 等价物——R recon C12 确认）。
+2. **SC dst_preg 元数据**（recon §8.3c-1，**E15 已终裁**）：sc.w/sc.d 的
+   icc/inst_mode/fence_mode 取自物理分配 tag 位——**有意的物理 tag 侧信道
+   传输**（非陈迹非误用；LSU/wmb 重拼用于 SC 写回，详见 §8）。处置见 §8/§8b。
 3. **fence/cache/sync 复合子操作编码**：pipe4 无单一 op 选择器，操作语义
    分布在 icc+type+size+mode+share+fence_mode+sync_fence 七字段联合编码。
    mapper 表必须按操作逐行穷举（recon §5.2/5.3 已是逐行表格——直接作为
    mapper 表事实源）。
-4. **AMO 双半裂化**：AMO 在 pipe3（load-half）与 pipe4（store-half）各有
-   表现，且 µop 层面 AMO 是 5 piece split（Pass 1 先例）——mapper 输入
-   语义与 piece 角色的对应关系必须冻结。
+4. **AMO 双半裂化与 piece-role 映射表**（oracle Q7-1 裁决，冻结）：
+
+   | piece 角色 | 目标 pipe | canonical 标记需求 |
+   |---|---|---|
+   | LR piece | pipe3 | LD_EXCL function_id（已有） |
+   | AMO load-half | pipe3 | **新增 atomic-half 标记**（lane A 分配） |
+   | AMO store-half | pipe4 | **新增 atomic-half 标记**（同上） |
+   | SC piece | pipe4 | ST_EXCL function_id（已有） |
+   | AMO ALU piece | pipe0/1 | 2c 范围外（2b 已覆盖） |
+   | fence pieces（`32'h0ff0000f`） | pipe4 | bar 路径（`ct_idu_ir_decd.v:494` decd_bar 匹配 fence 行） |
+   | fence-expander trailer（`01b0000b`） | pipe4 | DRAIN |
+
+   aq=rl=0 时 AMO store-half 与普通 store 不可分（oracle Q1-4）——**canonical
+   atomic-half 标记是冻结前置**（lane A）；不允许用 imm_kind 作代理。
 5. **offset/offset_plus 是数据不是控制**：canonical imm 承载 offset；
    offset_plus 是机械函数（{sign,offset}+13'h10）——mapper 可纯组合生成，
    但 detector 活位判定需 LSU 消费者语义（哪些操作消费 offset）。
@@ -123,12 +141,24 @@ shift 编码、cache 子操作分类——预计落入 attributes/ext_func，待
     未含 lsu_frz_clr**（pairing 断言覆盖缺口，B1 设计时处置）。
   - bypass：两 pipe 共享 `dp_lsiq_bypass_data`、按 create0 load/store 分派，
     **仅 create0 可 bypass**。
-- **与 AIQ/BIQ 模板的九大偏差**（R recon 列表，GEN/B1 必处——逐条在生成器
-  site 表与 B1 设计中落实）：双 issue 口+双 12:1 mux；双 RF staging sibling；
-  create 双有效+极性分段+create1 sel0 invalid；entry port-list 锚点不同
-  （x_rdy 后是 x_rdy_clr；x_vld 后仍有 x_wait_*）；p4map 需 3 路 cp0 输入
-  （p3map 无）；decoded 输出 11/18 路逐字段 mux 无单一收口；**SC 三字段
-  特殊 mux 约束（§8b）**；共享 bypass 按 create0 分派；replay proxy 覆盖缺口。
+- **与 AIQ/BIQ 模板的偏差清单**（R recon + oracle Q5/Q7 增补，GEN/B1 必处）：
+  双 issue 口+双 12:1 mux；双 RF staging sibling；create 双有效+极性分段+
+  create1 sel0 invalid；entry port-list 锚点不同（x_rdy 后是 x_rdy_clr；
+  x_vld 后仍有 x_wait_*）；p4map 需 3 路 cp0 输入（p3map 无）；decoded 输出
+  11/18 路逐字段 mux 无单一收口；**SC 三字段特殊 mux 约束（§8b）**；
+  共享 bypass 按 create0 分派；replay proxy 覆盖缺口。
+  **oracle 增补四条**：
+  (a) **第二 flush 域** `rtu_yy_xx_flush` 清 LSIQ entry 计数器
+      （`is_lsiq:1372-1380`）——生成器 flush 线网/断言必须纳入；
+  (b) **bypass 源规则**：`dp_lsiq_bypass_p2c` 必须等于**ungated** create0
+      sibling 投影（create0/1 数据输出有 gateclk 门控，bypass 无——
+      `is_dp:6006-6007,6060-6061` vs `6115-6170`）；
+  (c) **rf_dp 需新增 `ctrl_rf_pipe3/4_inst_vld` 输入端口**（当前不存在）
+      + ct_idu_top 从 `idu_lsu_rf_pipe3/4_gateclk_sel` 接线
+      （`rf_ctrl:1443-1450`）；
+  (d) **配对断言用 per-pipe issue 选择器** `lsiq_pipe3/4_entry_issue_en`
+      （不是 `lsiq_entry_issue_en`——该信号不存在）；
+      互斥断言 `pipe3_bypass_en && pipe4_bypass_en == 0`。
 - pairing 证据格式沿用 `UISA_P2CPAIR FINAL site=<name> count=<n> errors=<n>`。
 
 ## 4. 等价语义（consumer-live 掩蔽，沿用 2b §4 先例+增量）
@@ -180,18 +210,29 @@ shift 编码、cache 子操作分类——预计落入 attributes/ext_func，待
   mtval 冻结残留先例（opcode 直喂保留）。
 - 其他 pipe 的 opcode 残留沿用 2b §8。
 
-## 9. 冻结前置条件
+## 9. 冻结前置条件（oracle NO-GO 裁定后重构，2026-12-30）
 
-1. ~~R lane LSIQ 传输结构 recon 完成~~ **✅ 2026-12-30**（§3/§8 已回填）。
-2. GEN lane 生成器 LSIQ 扩展可行性核对（site 表锚点存在性）。
-3. 本契约 §1/§2/§4 残余「待」项关闭（§8 已由 E15 关闭）。
-4. oracle 契约评审 NO-GO 解除。
+1. ~~R lane LSIQ 传输结构 recon~~ **✅ 已完成**（§3/§8 回填）。
+2. **canonical 扩展 lane（2c-A）完成**：pipe3/4 全覆盖的 P2CX 编码规则
+   （同 84-bit 布局）落 uisa_spec + adapter + golden；lanea FULL 零失配 +
+   p2b mapper 回归证据。oracle Q1 六处语义缺口全部关闭。
+3. **GEN 可行性 lane（2c-G）完成**：LSIQ 锚点核对表 + 九项新能力可行性
+   裁决 + PoC；同布局前提下 is_pipe_entry 无第三 sibling 的确认。
+4. 本契约 §2/§4/§5/§6 修订落文（oracle 修订清单：P2CX 编码表、活位掩蔽表、
+   端口冻结、0.49M 因式分解穷举架构）。
+5. oracle 复审解除 NO-GO。
 
-## 10. lane 划分（冻结后 dispatch，模板沿用 2b §10）
+## 10. lane 划分（oracle 裁决后修订）
 
-- **R lane（先行）**：LSIQ 传输结构 recon（本契约 §3/§1 事实供给）。
-- **GEN lane**：生成器 LSIQ 扩展（QUEUE_SPECS 增 lsiq、site 表、宽度参数）。
-- **B1 结构 lane**：LSIQ 载荷传输（生成器应用 + pairing 证据）。
-- **B2 译码面 lane**：p3map/p4map + p3det/p4det + 穷举 + mutation。
-- **B3 验证 lane**：压力用例 + 矩阵扩展 + trace 比对。
-依赖：R → 契约冻结 → GEN 首件 → B1/B2 并行 → B3 收口。
+- ~~**R lane**~~ ✅ 完成（`doc/arch/recon/lsiq-transport-recon.md`）。
+- **2c-A canonical 扩展 lane**（冻结前置，在飞）：P2CX 编码规则 +
+  adapter/golden + 回归证据。
+- **2c-G GEN 可行性 lane**（冻结前置，在飞）：锚点核对 + 能力裁决 + PoC。
+- **GEN lane**（冻结后）：生成器 LSIQ 扩展实施（九项新能力）。
+- **B1 结构 lane**：LSIQ 载荷传输（生成器应用 + pairing 证据）+
+  SC override 实施（§8b，与 B2 共担）。
+- **B2 译码面 lane**：p3map/p4map + p3det/p4det + 0.49M 因式分解穷举 +
+  mutation + SC guard 断言。
+- **B3 验证 lane**：定向覆盖（SC/裂化两半/LSU 子状态 replay 含 bar/
+  双 create 双 issue/AMO-fence-cache-store 序）+ 矩阵扩展 + trace 比对。
+依赖：R ✅ → 2c-A + 2c-G → oracle 复审冻结 → GEN 首件 → B1/B2 并行 → B3 收口。
