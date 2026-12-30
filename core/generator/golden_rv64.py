@@ -31,36 +31,39 @@ import sys
 try:
     from uisa_spec import (
         REG_CLASS, OP_CLASS, FN, COND, CF_KIND, EXC_CLASS,
-        OPERAND_SIZE, RESULT_MODE, IMM_KIND, LUOP_LAYOUT,
+        OPERAND_SIZE, RESULT_MODE, IMM_KIND, LUOP_LAYOUT, ATTR_BITS,
     )
 except ImportError:  # allow running from another cwd
     import os
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from uisa_spec import (
         REG_CLASS, OP_CLASS, FN, COND, CF_KIND, EXC_CLASS,
-        OPERAND_SIZE, RESULT_MODE, IMM_KIND, LUOP_LAYOUT,
+        OPERAND_SIZE, RESULT_MODE, IMM_KIND, LUOP_LAYOUT, ATTR_BITS,
     )
 
 # ---------------------------------------------------------------------------
 # Local named constants (adjudicated in doc/arch/pass1-adjudication.md)
 # ---------------------------------------------------------------------------
-# attributes[11:0] (see uisa_spec.py comments):
+# attributes[11:0] (bit positions from uisa_spec.ATTR_BITS, single source):
 #   [3:0] BRCC/SEL cond code
 #   [4]   AQ (AMO/LR/SC) or CACHE_SHARE (BARRIER)
 #   [5]   RL (AMO/LR/SC) or CACHE_FLUSH (BARRIER)
-#   [6]   indexed-load/store "ur" low-32 index zero-extend
-#   [7]   UNSUPPORTED semantic flag (FP/VECTOR in Pass 1)
+#   [6]   indexed-load/store "ur" low-32 index zero-extend (OFF_ZEXT)
+#   [7]   UNSUPPORTED semantic flag (scalar FP/VECTOR execution in Pass 1)
 #   [8]   CACHE_MMU_REQ (BARRIER/CACHEOP)
 #   [9]   CSR_IMM (CSR immediate form; zimm in imm[16:12])
-#   [11:10] reserved
-ATTR_UNSUPPORTED = 1 << 7
-ATTR_AQ = 1 << 4
-ATTR_RL = 1 << 5
-ATTR_OFF_ZEXT = 1 << 6
-ATTR_CACHE_SHARE = 1 << 4
-ATTR_CACHE_FLUSH = 1 << 5
-ATTR_CACHE_MMU = 1 << 8
-ATTR_CSR_IMM = 1 << 9
+#   [10]  INDEXED (P2CX custom-0 indexed load/store marker; inst_ldr/str)
+#   [11]  COMP_SP (P2CX compressed stack-pointer lsfifo=0 marker)
+ATTR_UNSUPPORTED = 1 << ATTR_BITS["UNSUPPORTED"]
+ATTR_AQ = 1 << ATTR_BITS["AQ"]
+ATTR_RL = 1 << ATTR_BITS["RL"]
+ATTR_OFF_ZEXT = 1 << ATTR_BITS["OFF_ZEXT"]
+ATTR_CACHE_SHARE = 1 << ATTR_BITS["CACHE_SHARE"]
+ATTR_CACHE_FLUSH = 1 << ATTR_BITS["CACHE_FLUSH"]
+ATTR_CACHE_MMU = 1 << ATTR_BITS["CACHE_MMU"]
+ATTR_CSR_IMM = 1 << ATTR_BITS["CSR_IMM"]
+ATTR_INDEXED = 1 << ATTR_BITS["INDEXED"]
+ATTR_COMP_SP = 1 << ATTR_BITS["COMP_SP"]
 
 # slot_role encoding (ADAPTER-PORTS.md §3.2, adjudication §C)
 ROLE_NORMAL = 0
@@ -386,6 +389,54 @@ def _make_fp(inst_len, op=None):
     return d
 
 
+def _make_fp_mem(inst_len, op, is_store):
+    """Canonical scalar FP load/store form (P2CX, opcode 0x07/0x27 f3=1..3).
+
+    op_class=LOAD/STORE_ADDR with LD_FP/ST_FP function_id, width in
+    operand_size (B16/B32/B64), decoder offset in imm[11:0], base rs1 in
+    src0 (legacy IR_SRC0_VLD=1), no dst (legacy IR_DST_VLD=0 for FP dest).
+    """
+    d = _blank(inst_len, legal=True)
+    _set(d, "STORE_ADDR" if is_store else "LOAD",
+         "ST_FP" if is_store else "LD_FP")
+    funct3 = (op >> 12) & 7
+    _src(d, 0, (op >> 15) & 0x1F, True)
+    d["operand_size"] = {
+        1: OPERAND_SIZE["B16"], 2: OPERAND_SIZE["B32"],
+        3: OPERAND_SIZE["B64"],
+    }[funct3]
+    d["result_mode"] = RESULT_MODE["NONE"]
+    _imm(d, _imm_s(op) if is_store else _imm_i(op))
+    return d
+
+
+def _make_fp_idx_mem(inst_len, op, is_store):
+    """Canonical custom-0 indexed FP load/store (fl/fr*/ur* forms, f3=6/7).
+
+    shift exponent -> ext_func[1:0]; decoder offset is 0 in imm[11:0];
+    attrs[10]=INDEXED, attrs[6]=OFF_ZEXT for ur; width B32/B64 from op[29];
+    flrw/flurw carry the legacy sign_extend=1 quirk as result_mode=SEXT.
+    """
+    d = _blank(inst_len, legal=True)
+    _set(d, "STORE_ADDR" if is_store else "LOAD",
+         "ST_FP" if is_store else "LD_FP")
+    rs1 = (op >> 15) & 0x1F
+    rs2 = (op >> 20) & 0x1F
+    _src(d, 0, rs1, True)
+    _src(d, 1, rs2, True)
+    is_d = (op >> 29) & 1
+    ur = (op >> 28) & 1
+    d["operand_size"] = OPERAND_SIZE["B64" if is_d else "B32"]
+    if is_store or is_d:
+        d["result_mode"] = RESULT_MODE["NONE"]
+    else:
+        d["result_mode"] = RESULT_MODE["SEXT"]  # flrw/flurw quirk
+    d["ext_func"] = (op >> 25) & 0x3
+    _imm(d, 0)
+    d["attributes"] = ATTR_INDEXED | (ATTR_OFF_ZEXT if ur else 0)
+    return d
+
+
 def _make_vec(inst_len, fn=None):
     d = _blank(inst_len, legal=True)
     d["op_class"] = OP_CLASS["VECTOR"]
@@ -625,9 +676,9 @@ def _decode_custom(op, ctx, inst_len):
             d["result_mode"] = RESULT_MODE["ZEXT"]
         else:
             d["result_mode"] = RESULT_MODE["SEXT"]
-        if ur:
-            d["attributes"] = ATTR_OFF_ZEXT
-        _imm(d, shift)
+        d["ext_func"] = shift
+        d["attributes"] = ATTR_INDEXED | (ATTR_OFF_ZEXT if ur else 0)
+        _imm(d, 0)
         return d
 
     # funct3 == 101: indexed stores (integer)
@@ -647,9 +698,9 @@ def _decode_custom(op, ctx, inst_len):
         _src(d, 2, rd, True)   # store data register is in rd field for s* encodings
         d["operand_size"] = OPERAND_SIZE[sizes[size_code]]
         d["result_mode"] = RESULT_MODE["NONE"]
-        if ur:
-            d["attributes"] = ATTR_OFF_ZEXT
-        _imm(d, shift)
+        d["ext_func"] = shift
+        d["attributes"] = ATTR_INDEXED | (ATTR_OFF_ZEXT if ur else 0)
+        _imm(d, 0)
         return d
 
     # funct3 == 110 / 111: indexed FP loads / stores
@@ -659,7 +710,7 @@ def _decode_custom(op, ctx, inst_len):
             return _illegal(inst_len)
         if int(ctx.get("fs", 0)) == 0:
             return _illegal(inst_len)
-        return _make_fp(inst_len, op)
+        return _make_fp_idx_mem(inst_len, op, is_store=(funct3 == 7))
 
     return _illegal(inst_len)
 
@@ -1038,7 +1089,7 @@ def _decode32(op, ctx, inst_len, role=ROLE_NORMAL):
 
         if eff == ROLE_AMO_LOAD:
             d = _blank(inst_len, legal=True)
-            _set(d, "LOAD", "LD")
+            _set(d, "LOAD", "LD_AMO")
             _src(d, 0, rs1, True)
             _src(d, 1, rs2, True)
             _dst(d, rd, True)
@@ -1049,7 +1100,7 @@ def _decode32(op, ctx, inst_len, role=ROLE_NORMAL):
 
         if eff == ROLE_AMO_STORE:
             d = _blank(inst_len, legal=True)
-            _set(d, "STORE_ADDR", "ST")
+            _set(d, "STORE_ADDR", "ST_AMO")
             _src(d, 0, rs1, True)
             # Adjudication B9: store data goes to src2 (rs2 field).
             _src(d, 2, rs2, True)
@@ -1120,9 +1171,20 @@ def _decode32(op, ctx, inst_len, role=ROLE_NORMAL):
             if f7 == 0b0001001 and rd == 0:  # sfence.vma
                 d = _blank(inst_len, legal=True)
                 _set(d, "BARRIER", "SFENCE")
-                # adjudication B3: src0=rs1/src1=rs2 as-decoded, no ext_func
+                # adjudication B3: src0=rs1/src1=rs2 as-decoded.
+                # P2CX: ext_func[1:0] = inst_mode from rs1/rs2 zero-ness
+                # (00 both zero, 01 rs1 zero only, 10 rs2 zero only, 11 both).
                 _src(d, 0, rs1, True)
                 _src(d, 1, rs2, True)
+                if rs1 == 0 and rs2 == 0:
+                    inst_mode = 0
+                elif rs1 == 0:
+                    inst_mode = 1
+                elif rs2 == 0:
+                    inst_mode = 2
+                else:
+                    inst_mode = 3
+                d["ext_func"] = inst_mode
                 d["privileged"] = 1
                 d["serial_before"] = 1
                 d["serial_after"] = 1
@@ -1172,7 +1234,7 @@ def _decode32(op, ctx, inst_len, role=ROLE_NORMAL):
             # scalar FP load/store (flh/flw/fld/fsh/fsw/fsd)
             if int(ctx.get("fs", 0)) == 0:
                 return _illegal(inst_len)
-            return _make_fp(inst_len, op)
+            return _make_fp_mem(inst_len, op, is_store=(opc == 0x27))
         if funct3 in (0, 5, 6, 7):
             # vector load/store
             if bool(ctx.get("vill", False)):
@@ -1253,6 +1315,14 @@ def _decode16(op, ctx, role=ROLE_NORMAL):
 
     def dec32(word):
         return _decode32(word & 0xFFFFFFFF, ctx, 2, role)
+
+    def dec32_csp(word):
+        # Compressed stack-pointer memory form: canonical attrs[11] COMP_SP
+        # marker (pipe3/4 lsfifo=0). Legal results only.
+        d = dec32(word)
+        if d.get("exc_vld", 1) == 0:
+            d["attributes"] = d.get("attributes", 0) | ATTR_COMP_SP
+        return d
 
     # ---------------- Quadrant 0 ----------------
     if q == 0:
@@ -1387,21 +1457,21 @@ def _decode16(op, ctx, role=ROLE_NORMAL):
             rd = (op >> 7) & 0x1F
             imm = (((op >> 2) & 7) << 6) | (((op >> 12) & 1) << 5) | \
                   (((op >> 5) & 3) << 3)
-            return dec32(_enc_i(imm, 2, 0b011, rd, 0x07))
+            return dec32_csp(_enc_i(imm, 2, 0b011, rd, 0x07))
         if funct3 == 2:  # c.lwsp (rd=0 reserved)
             rd = (op >> 7) & 0x1F
             if rd == 0:
                 return illegal()
             imm = (((op >> 2) & 3) << 6) | (((op >> 12) & 1) << 5) | \
                   (((op >> 4) & 7) << 2)
-            return dec32(_enc_i(imm, 2, 0b010, rd, 0x03))
+            return dec32_csp(_enc_i(imm, 2, 0b010, rd, 0x03))
         if funct3 == 3:  # c.ldsp (rd=0 reserved)
             rd = (op >> 7) & 0x1F
             if rd == 0:
                 return illegal()
             imm = (((op >> 2) & 7) << 6) | (((op >> 12) & 1) << 5) | \
                   (((op >> 5) & 3) << 3)
-            return dec32(_enc_i(imm, 2, 0b011, rd, 0x03))
+            return dec32_csp(_enc_i(imm, 2, 0b011, rd, 0x03))
         if funct3 == 4:
             rd = (op >> 7) & 0x1F
             rs2c = (op >> 2) & 0x1F
@@ -1427,15 +1497,15 @@ def _decode16(op, ctx, role=ROLE_NORMAL):
         if funct3 == 5:  # c.fsdsp
             rs2v = (op >> 2) & 0x1F
             imm = (((op >> 7) & 7) << 6) | (((op >> 10) & 7) << 3)
-            return dec32(_enc_s(imm, rs2v, 2, 0b011, 0x27))
+            return dec32_csp(_enc_s(imm, rs2v, 2, 0b011, 0x27))
         if funct3 == 6:  # c.swsp
             rs2v = (op >> 2) & 0x1F
             imm = (((op >> 7) & 3) << 6) | (((op >> 9) & 0xF) << 2)
-            return dec32(_enc_s(imm, rs2v, 2, 0b010, 0x23))
+            return dec32_csp(_enc_s(imm, rs2v, 2, 0b010, 0x23))
         # funct3 == 7: c.sdsp
         rs2v = (op >> 2) & 0x1F
         imm = (((op >> 7) & 7) << 6) | (((op >> 10) & 7) << 3)
-        return dec32(_enc_s(imm, rs2v, 2, 0b011, 0x23))
+        return dec32_csp(_enc_s(imm, rs2v, 2, 0b011, 0x23))
 
     return illegal()
 
@@ -1775,7 +1845,7 @@ def _selftest():
            src1_idx=0, src1_vld=1, ext_func=0, privileged=1)
     expect(0x12208073, True, ok_ctx,
            function_id=FN["SFENCE"], src0_idx=1, src0_vld=1,
-           src1_idx=2, src1_vld=1, ext_func=0, privileged=1)
+           src1_idx=2, src1_vld=1, ext_func=3, privileged=1)
     expect(0x00000073, True, ok_ctx,
            op_class=OP_CLASS["SYSTEM"], function_id=FN["ECALL"],
            exc_class=EXC_CLASS["ECALL"], exc_vld=1,
@@ -1961,8 +2031,10 @@ def _selftest():
     expect(c_fld, False, {"fs": 0, "frm": 0, "vill": False, "cskyee": True},
            op_class=OP_CLASS["ILLEGAL"], exc_class=EXC_CLASS["ILLEGAL"], exc_vld=1)
     expect(c_fld, False, ok_ctx,
-           op_class=OP_CLASS["FP"], function_id=0, ext_func=0,
-           attributes=ATTR_UNSUPPORTED, inst_len=2)
+           op_class=OP_CLASS["LOAD"], function_id=FN["LD_FP"],
+           ext_func=0, attributes=0, operand_size=OPERAND_SIZE["B64"],
+           result_mode=RESULT_MODE["NONE"], imm=8, imm_kind=IMM_KIND["INLINE"],
+           src0_idx=9, src0_vld=1, dst_vld=0, inst_len=2)
 
     # ---- T-Head custom integer/memidx ----
     # addsl x1, x2, x3, imm2=2: funct3=001, op31:25=00000 10 => bits26:25=10
@@ -2052,18 +2124,21 @@ def _selftest():
            op_class=OP_CLASS["LOAD"], function_id=FN["LD"],
            src0_idx=2, src1_idx=3, dst_idx=1, dst_vld=1,
            operand_size=OPERAND_SIZE["B8"], result_mode=RESULT_MODE["SEXT"],
-           imm=2, imm_kind=IMM_KIND["INLINE"], attributes=0)
+           imm=0, imm_kind=IMM_KIND["INLINE"], ext_func=2,
+           attributes=ATTR_INDEXED)
     # lurbu selector 10010 => unsigned byte + ur
     w_lurbu = (0b10010 << 27) | (0 << 25) | (3 << 20) | (2 << 15) | (0b100 << 12) | (1 << 7) | 0x0B
     expect(w_lurbu, True, th,
            function_id=FN["LD"], operand_size=OPERAND_SIZE["B8"],
-           result_mode=RESULT_MODE["ZEXT"], attributes=ATTR_OFF_ZEXT)
+           result_mode=RESULT_MODE["ZEXT"], imm=0, ext_func=0,
+           attributes=ATTR_OFF_ZEXT | ATTR_INDEXED)
     # srb data register in bits11:7 -> src2
     w_srb = (0b00000 << 27) | (1 << 25) | (3 << 20) | (2 << 15) | (0b101 << 12) | (4 << 7) | 0x0B
     expect(w_srb, True, th,
            op_class=OP_CLASS["STORE_ADDR"], function_id=FN["ST"],
            src0_idx=2, src1_idx=3, src2_idx=4, src2_vld=1,
-           dst_vld=0, operand_size=OPERAND_SIZE["B8"], imm=1)
+           dst_vld=0, operand_size=OPERAND_SIZE["B8"], imm=0, ext_func=1,
+           attributes=ATTR_INDEXED)
 
     # ---- csky cache / sync ----
     # dcache.iall = 0x0020000b
@@ -2115,11 +2190,15 @@ def _selftest():
     # invalid OP-FP encoding (funct5=11111) illegal even with fs=1
     bad_fp = (0b11111 << 27) | 0x53
     expect(bad_fp, True, ok_ctx, op_class=OP_CLASS["ILLEGAL"], exc_vld=1)
-    # FP load fld with fs=0 illegal, fs=1 FP
+    # FP load fld with fs=0 illegal, fs=1 canonical LD_FP
     fld = (8 << 20) | (2 << 15) | (0b011 << 12) | (1 << 7) | 0x07
     expect(fld, True, {"fs": 0, "frm": 0, "vill": False, "cskyee": True},
            op_class=OP_CLASS["ILLEGAL"], exc_vld=1)
-    expect(fld, True, ok_ctx, op_class=OP_CLASS["FP"], attributes=ATTR_UNSUPPORTED)
+    expect(fld, True, ok_ctx, op_class=OP_CLASS["LOAD"],
+           function_id=FN["LD_FP"], attributes=0,
+           operand_size=OPERAND_SIZE["B64"], result_mode=RESULT_MODE["NONE"],
+           imm=8, imm_kind=IMM_KIND["INLINE"], ext_func=0,
+           src0_idx=2, src0_vld=1, dst_vld=0)
     # vector vadd.vv opcode 0x57 with vill=0 -> VECTOR; vill=1 -> illegal
     vadd = (0b000000 << 25) | (3 << 20) | (2 << 15) | (0 << 12) | (1 << 7) | 0x57
     expect(vadd, True, {"fs": 0, "frm": 0, "vill": False, "cskyee": False},
@@ -2239,7 +2318,7 @@ def _selftest():
     expect(0x063120af, True, ok_ctx, role=ROLE_AMO_SC,
            op_class=OP_CLASS["ILLEGAL"], exc_vld=1)
     expect(0x063120af, True, ok_ctx, role=ROLE_AMO_LOAD,
-           op_class=OP_CLASS["LOAD"], function_id=FN["LD"],
+           op_class=OP_CLASS["LOAD"], function_id=FN["LD_AMO"],
            src0_idx=2, src1_idx=3, src1_vld=1, dst_idx=1, dst_vld=1,
            result_mode=RESULT_MODE["SEXT"], operand_size=OPERAND_SIZE["B32"],
            attributes=ATTR_AQ | ATTR_RL)
@@ -2248,7 +2327,7 @@ def _selftest():
     expect(0x1a3130af, True, ok_ctx, role=ROLE_AMO_LOAD,
            op_class=OP_CLASS["ILLEGAL"], exc_vld=1)
     expect(0x063120af, True, ok_ctx, role=ROLE_AMO_STORE,
-           op_class=OP_CLASS["STORE_ADDR"], function_id=FN["ST"],
+           op_class=OP_CLASS["STORE_ADDR"], function_id=FN["ST_AMO"],
            src0_idx=2, src2_idx=3, src2_vld=1, src1_vld=0,
            dst_vld=0, result_mode=RESULT_MODE["NONE"],
            operand_size=OPERAND_SIZE["B32"], attributes=ATTR_AQ | ATTR_RL)
@@ -2341,7 +2420,7 @@ def _selftest():
     # overlaid onto src2 (G.3); raw idx=32 must normalize to TEMP_INT/idx=0.
     expect(0x063120af, True, ok_ctx, role=ROLE_AMO_STORE,
            overlay={"src2_idx": 32},
-           op_class=OP_CLASS["STORE_ADDR"], function_id=FN["ST"],
+           op_class=OP_CLASS["STORE_ADDR"], function_id=FN["ST_AMO"],
            src0_idx=2, src0_vld=1,
            src2_class=REG_CLASS["TEMP_INT"], src2_idx=0, src2_vld=1,
            src1_vld=0, dst_vld=0, operand_size=OPERAND_SIZE["B32"])

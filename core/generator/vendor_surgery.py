@@ -77,6 +77,23 @@ def conn(port: str, sig: str, port_w: int = 40, sig_w: int = 39) -> str:
 # ---------------------------------------------------------------------------
 
 @dataclass(frozen=True)
+class IssuePortSpec:
+    """One independent issue port of a queue (Pass 2c: LSIQ pipe3/pipe4).
+
+    A queue may have several issue ports that read the same entry array through
+    independent one-hot read muxes (LSIQ has two: pipe3 for loads, pipe4 for
+    store/bar).  Names capture the vendor selectors and sibling payload signals so
+    the generator can emit N sibling read muxes + per-port pairing assertions.
+    """
+    key: str                 # "pipe3" / "pipe4"
+    entry_issue_en: str      # e.g. lsiq_pipe3_entry_issue_en
+    xx_issue_en: str         # e.g. lsiq_xx_pipe3_issue_en
+    entry_read_p2c: str      # mux output reg      e.g. lsiq_pipe3_entry_read_p2c
+    dp_read_p2c: str         # dp issue read bus   e.g. lsiq_dp_pipe3_issue_read_p2c
+    bypass_data_p2c: str     # shared bypass bus   e.g. dp_lsiq_bypass_p2c
+
+
+@dataclass(frozen=True)
 class QueueSpec:
     key: str
     prefix: str
@@ -93,6 +110,10 @@ class QueueSpec:
     legacy_width: int = 0
     legacy_range: str = ""
     freeze_issue_over_clr: bool = False
+    # Pass 2c: independent issue ports sharing one entry array (LSIQ pipe3/4).
+    issue_ports: tuple[IssuePortSpec, ...] = ()
+    # Pass 2c: extra flush terms (e.g. rtu_yy_xx_flush) for generated clears.
+    flush_extra: tuple[str, ...] = ()
 
 
 BIQ_FILES = {
@@ -154,6 +175,48 @@ QUEUE_SPECS: dict[str, QueueSpec] = {
         legacy_width=214,
         legacy_range="[213:0]",
         freeze_issue_over_clr=False,
+    ),
+    # Pass 2c LSIQ: single 12-entry 163-bit queue with two independent issue
+    # ports (pipe3 load / pipe4 store+bar) and two RF staging pipes.  The
+    # sibling payload reuses the 84-bit P2BX layout (width=84, width_last=83).
+    "lsiq": QueueSpec(
+        key="lsiq",
+        prefix="lsiq",
+        entries=12,
+        width=84,
+        width_last=83,
+        files={
+            "dp": "ct_idu_is_dp.v",
+            "iq": "ct_idu_is_lsiq.v",
+            "entry": "ct_idu_is_lsiq_entry.v",
+            "rf_dp": "ct_idu_rf_dp.v",
+        },
+        markers=True,
+        implemented=True,
+        pass_label="Pass 2c B1",
+        queue_index=-1,
+        legacy_width=163,
+        legacy_range="[162:0]",
+        freeze_issue_over_clr=False,
+        issue_ports=(
+            IssuePortSpec(
+                key="pipe3",
+                entry_issue_en="lsiq_pipe3_entry_issue_en",
+                xx_issue_en="lsiq_xx_pipe3_issue_en",
+                entry_read_p2c="lsiq_pipe3_entry_read_p2c",
+                dp_read_p2c="lsiq_dp_pipe3_issue_read_p2c",
+                bypass_data_p2c="dp_lsiq_bypass_p2c",
+            ),
+            IssuePortSpec(
+                key="pipe4",
+                entry_issue_en="lsiq_pipe4_entry_issue_en",
+                xx_issue_en="lsiq_xx_pipe4_issue_en",
+                entry_read_p2c="lsiq_pipe4_entry_read_p2c",
+                dp_read_p2c="lsiq_dp_pipe4_issue_read_p2c",
+                bypass_data_p2c="dp_lsiq_bypass_p2c",
+            ),
+        ),
+        flush_extra=("rtu_yy_xx_flush",),
     ),
 }
 
@@ -244,6 +307,10 @@ def wrap_ifdef(body: Sequence[str], markers: bool, site_name: str,
 
 def wrap_p2b(body: Sequence[str], markers: bool, site_name: str) -> list[str]:
     return wrap_ifdef(body, markers, site_name, guard="UISA_P2B")
+
+
+def wrap_p2c(body: Sequence[str], markers: bool, site_name: str) -> list[str]:
+    return wrap_ifdef(body, markers, site_name, guard="UISA_P2C")
 
 
 # ---------------------------------------------------------------------------
@@ -2497,6 +2564,206 @@ def _rf_dp_aiq_sites(sp: QueueSpec, markers: bool) -> list[Site]:
 
 
 # ---------------------------------------------------------------------------
+# Pass 2c LSIQ generator feasibility proof-of-concept
+# ---------------------------------------------------------------------------
+
+def _lsiq_issue_mux_poc_sites(sp: QueueSpec, markers: bool) -> list[Site]:
+    """Proof-of-concept slice for the most novel Pass 2c capability:
+    a single 12-entry queue with TWO independent 12:1 issue read muxes
+    (pipe3 load / pipe4 store+bar), parameterized generically over
+    ``QueueSpec.issue_ports``.
+
+    Only the ct_idu_is_lsiq.v read-mux/bypass/assertion slice is emitted.  It is
+    a structurally self-contained demonstration that anchor matching, selector
+    parameterization and per-port assertion generation work on the vendored
+    LSIQ file without touching any committed Pass 2a/2b site table.
+    """
+    assert sp.key == "lsiq", "LSIQ PoC sites are only defined for the lsiq spec"
+    w = sp.width
+    wl = sp.width_last
+    n = sp.entries
+    sites: list[Site] = []
+    ports = sp.issue_ports
+    assert len(ports) == 2, "LSIQ PoC expects dual issue ports (pipe3/pipe4)"
+
+    def _scoped(port: IssuePortSpec, suffix: str) -> str:
+        return f"uisa_p2c_lsiq_{suffix}_{port.key}"
+
+    # 1. module port list additions (payload sibling ports + dual issue reads)
+    ports_block = [
+        "  dp_lsiq_bypass_p2c,",
+        "  dp_lsiq_create0_p2c,",
+        "  dp_lsiq_create1_p2c,",
+    ]
+    for port in ports:
+        ports_block.append(f"  {port.dp_read_p2c},")
+    sites.append(Site(
+        name="lsiq.poc.port_list",
+        role="iq",
+        anchor=[
+            "  vfpu_idu_ex1_pipe7_mfvr_inst_vld_dupx,",
+            "  vfpu_idu_ex1_pipe7_preg_dupx,",
+        ],
+        action="replace",
+        new_lines=[],
+        replace_with=[
+            "  vfpu_idu_ex1_pipe7_mfvr_inst_vld_dupx,",
+            "  vfpu_idu_ex1_pipe7_preg_dupx,",
+        ] + wrap_p2c(ports_block, markers, "lsiq.poc.port_list"),
+    ))
+
+    # 2. input declarations
+    sites.append(Site(
+        name="lsiq.poc.inputs",
+        role="iq",
+        anchor=["input   [162:0]  dp_lsiq_create1_data;"],
+        action="after",
+        new_lines=wrap_p2c([
+            decl("input", _rng(wl), "dp_lsiq_bypass_p2c", 57),
+            decl("input", _rng(wl), "dp_lsiq_create0_p2c", 57),
+            decl("input", _rng(wl), "dp_lsiq_create1_p2c", 57),
+        ], markers, "lsiq.poc.inputs"),
+    ))
+
+    # 3. output declarations (one sibling issue-read bus per issue port)
+    sites.append(Site(
+        name="lsiq.poc.outputs",
+        role="iq",
+        anchor=["output  [162:0]  lsiq_dp_pipe4_issue_read_data;"],
+        action="after",
+        new_lines=wrap_p2c([
+            decl("output", _rng(wl), port.dp_read_p2c, 57) for port in ports
+        ], markers, "lsiq.poc.outputs"),
+    ))
+
+    # 4. internal declarations: 12 entry read siblings + per-port mux/assert
+    decl_body: list[str] = [
+        decl("wire", _rng(wl), f"lsiq_entry{i}_read_p2c", 57)
+        for i in range(n)
+    ]
+    for port in ports:
+        decl_body.append(decl("reg", _rng(wl), port.entry_read_p2c, 57))
+    for port in ports:
+        decl_body.append(decl("reg", _rng(wl), _scoped(port, "issue_exp"), 57))
+    decl_body.append(decl("wire", "", "uisa_p2c_lsiq_pair_issue_clr", 57))
+    for port in ports:
+        decl_body.append(decl("wire", "", _scoped(port, "pair_issue_bad"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _scoped(port, "pair_issue_err"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _scoped(port, "pair_issue_count"), 57))
+    sites.append(Site(
+        name="lsiq.poc.decls",
+        role="iq",
+        anchor=["reg     [162:0]  lsiq_pipe4_entry_read_data;"],
+        action="after",
+        new_lines=wrap_p2c(decl_body, markers, "lsiq.poc.decls"),
+    ))
+
+    # 5. dual 12:1 read muxes + bypass + per-port pairing assertions
+    body: list[str] = [
+        "//----------------------------------------------------------",
+        f"//  {sp.pass_label}: dual {n}:1 issue read mux siblings for LSIQ",
+        "//  (pipe3 load / pipe4 store+bar; independent one-hot selectors",
+        "//  lsiq_pipe3/4_entry_issue_en, not the type-agnostic",
+        "//  lsiq_entry_issue_en).  Shared bypass bus dispatched by legacy",
+        "//  lsiq_create_bypass_empty per port.",
+        "//----------------------------------------------------------",
+    ]
+    for port in ports:
+        sens = [f"       or lsiq_entry{i}_read_p2c[{wl}:0]" for i in range(n)]
+        case_sel = f"       or {port.entry_issue_en}[11:0])"
+        for target in (port.entry_read_p2c, _scoped(port, "issue_exp")):
+            body.append(f"always @( lsiq_entry0_read_p2c[{wl}:0]")
+            body += sens[1:] + [
+                case_sel,
+                "begin",
+                f"  case ({port.entry_issue_en}[11:0])",
+            ]
+            for i in range(n):
+                body.append(
+                    f"    12'h{1 << i:03x}: {target}[{wl}:0] = "
+                    f"lsiq_entry{i}_read_p2c[{wl}:0];"
+                )
+            body += [
+                f"    default: {target}[{wl}:0] = {{{w}{{1'bx}}}};",
+                "  endcase",
+                "end",
+                "",
+            ]
+        body += [
+            f"assign {port.dp_read_p2c}[{wl}:0] =",
+            "         (lsiq_create_bypass_empty)",
+            f"         ? {port.bypass_data_p2c}[{wl}:0]",
+            f"         : {port.entry_read_p2c}[{wl}:0];",
+            "",
+        ]
+
+    flush_terms = ["rtu_idu_flush_fe", "rtu_idu_flush_is"] + list(sp.flush_extra)
+    body.append(
+        "assign uisa_p2c_lsiq_pair_issue_clr = "
+        + " || ".join(flush_terms) + ";"
+    )
+    body.append("")
+    for port in ports:
+        exp = _scoped(port, "issue_exp")
+        bad = _scoped(port, "pair_issue_bad")
+        err = _scoped(port, "pair_issue_err")
+        cnt = _scoped(port, "pair_issue_count")
+        body += [
+            "//----------------------------------------------------------",
+            f"//  U2 pairing assertion: queue=lsiq pipe={port.key} site=issue",
+            f"//  issue payload == entry selected by {port.entry_issue_en}",
+            "//  (or shared bypass payload when lsiq_create_bypass_empty)",
+            "//----------------------------------------------------------",
+            f"assign {bad} = !uisa_p2c_lsiq_pair_issue_clr",
+            f"        && {port.xx_issue_en}",
+            f"        && ({port.dp_read_p2c}[{wl}:0] !==",
+            f"            (lsiq_create_bypass_empty ? {port.bypass_data_p2c}[{wl}:0]",
+            f"                                     : {exp}[{wl}:0]));",
+            "",
+            "always @(posedge forever_cpuclk or negedge cpurst_b)",
+            "begin",
+            "  if(!cpurst_b) begin",
+            f"    {err}[31:0]   <= 32'b0;",
+            f"    {cnt}[31:0] <= 32'b0;",
+            "  end",
+            "  else begin",
+            f"    if({bad}) begin",
+            f"      {err}[31:0] <= {err}[31:0] + 32'b1;",
+            f"      if({err}[31:0] < 32'd64)",
+            f'        $display("UISA_P2CPAIR VIOLATION queue=lsiq pipe={port.key} '
+            'site=issue errors=%0d sel=%h",',
+            f"                 {err}[31:0], {port.entry_issue_en}[11:0]);",
+            "    end",
+            "    else",
+            f"      {err}[31:0] <= {err}[31:0];",
+            f"    if(!uisa_p2c_lsiq_pair_issue_clr && {port.xx_issue_en})",
+            f"      {cnt}[31:0] <= {cnt}[31:0] + 32'b1;",
+            "    else",
+            f"      {cnt}[31:0] <= {cnt}[31:0];",
+            "  end",
+            "end",
+            "",
+        ]
+    body += ["final begin"]
+    for port in ports:
+        err = _scoped(port, "pair_issue_err")
+        cnt = _scoped(port, "pair_issue_count")
+        body += [
+            f'  $display("UISA_P2CPAIR FINAL site=issue pipe={port.key} count=%0d errors=%0d",',
+            f"           {cnt}[31:0], {err}[31:0]);",
+        ]
+    body += ["end"]
+    sites.append(Site(
+        name="lsiq.poc.issue_read_mux",
+        role="iq",
+        anchor=["//-----------------issue data path selection----------------"],
+        action="before",
+        new_lines=wrap_p2c(body, markers, "lsiq.poc.issue_read_mux") + [""],
+    ))
+    return sites
+
+
+# ---------------------------------------------------------------------------
 # top-level (ct_idu_top.v) legacy + Pass 2b wiring sites
 # ---------------------------------------------------------------------------
 
@@ -3047,6 +3314,109 @@ def run_emit_all(baseline_ref: str, baseline_dir: Path | None,
     return 0
 
 
+def generate_lsiq_poc(sp: QueueSpec, baseline_ref: str,
+                      baseline_dir: Path | None,
+                      markers: bool) -> tuple[str, list[Site]]:
+    """Generate the ct_idu_is_lsiq.v PoC slice from the pristine baseline."""
+    rel = str(VENDOR_REL_DIR / sp.files["iq"])
+    base_text = load_baseline(rel, baseline_ref, baseline_dir)
+    sites = _lsiq_issue_mux_poc_sites(sp, markers)
+    gen_text = _generate_from_sites(sp.files["iq"], base_text, sites)
+    return gen_text, sites
+
+
+def run_emit_lsiq_poc(sp: QueueSpec, baseline_ref: str,
+                      baseline_dir: Path | None, out_dir: Path | None,
+                      markers: bool) -> int:
+    try:
+        gen_text, sites = generate_lsiq_poc(sp, baseline_ref, baseline_dir,
+                                            markers)
+    except AnchorError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    fname = sp.files["iq"]
+    if out_dir is not None:
+        dest = out_dir / fname
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(gen_text)
+        print(f"WROTE {dest} ({len(sites)} PoC sites)")
+    else:
+        rel = str(VENDOR_REL_DIR / fname)
+        base_text = load_baseline(rel, baseline_ref, baseline_dir)
+        diff = difflib.unified_diff(
+            base_text.splitlines(), gen_text.splitlines(),
+            fromfile=f"baseline/{fname}", tofile=f"generated/{fname}",
+            lineterm="")
+        for line in diff:
+            print(line)
+    return 0
+
+
+def run_check_lsiq_poc(sp: QueueSpec, baseline_ref: str,
+                       baseline_dir: Path | None, target_dir: Path | None,
+                       markers: bool) -> int:
+    """Validate the LSIQ PoC slice structurally (uses anchors exactly once).
+
+    If a generated tree is supplied via --target-dir and contains a UISA_P2C
+    block for ct_idu_is_lsiq.v, also require byte-exact equality.
+    """
+    try:
+        gen_text, sites = generate_lsiq_poc(sp, baseline_ref, baseline_dir,
+                                            markers)
+    except AnchorError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    errors: list[str] = []
+    marker_start = ("// DO-NOT-EDIT: generated by core/generator/vendor_surgery.py "
+                    "site=lsiq.poc.issue_read_mux")
+    marker_end = "// END-DO-NOT-EDIT site=lsiq.poc.issue_read_mux"
+    lo = gen_text.find(marker_start)
+    hi = gen_text.find(marker_end, lo + 1)
+    if lo < 0 or hi < 0:
+        print("ERROR: generated LSIQ read-mux block markers missing",
+              file=sys.stderr)
+        return 2
+    block = gen_text[lo:hi]
+    for port in sp.issue_ports:
+        sel = f"case ({port.entry_issue_en}[11:0])"
+        if block.count(sel) != 2:
+            errors.append(f"{port.key}: expected 2 {sel!r} blocks, "
+                          f"got {block.count(sel)}")
+        for i in range(sp.entries):
+            arm = f"12'h{1 << i:03x}:"
+            if arm not in block:
+                errors.append(f"{port.key}: missing one-hot arm {arm}")
+        if f"UISA_P2CPAIR FINAL site=issue pipe={port.key}" not in block:
+            errors.append(f"{port.key}: missing FINAL line")
+        if f"&& {port.xx_issue_en}" not in block:
+            errors.append(f"{port.key}: missing issue enable {port.xx_issue_en}")
+    if "case (lsiq_entry_issue_en[11:0])" in block:
+        errors.append("generated slice must not select on lsiq_entry_issue_en")
+    if block.count(f"{{{sp.width}{{1'bx}}}}") < 4:
+        errors.append("missing 84-bit default x mux arms")
+    if errors:
+        for err in errors:
+            print(f"ERROR: {err}", file=sys.stderr)
+        return 2
+    fname = sp.files["iq"]
+    target_path = (target_dir / fname) if target_dir is not None else None
+    if target_path is not None and target_path.exists():
+        actual_text = target_path.read_text()
+        if "`ifdef UISA_P2C" in actual_text:
+            if actual_text == gen_text:
+                print(f"OK   {fname}: {len(sites)} PoC sites, byte-identical")
+            else:
+                print(f"DRIFT {fname}: PoC output differs from target")
+                return 1
+        else:
+            print(f"OK   {fname}: {len(sites)} PoC sites, structural invariants "
+                  "verified (dual 12:1 read mux)")
+    else:
+        print(f"OK   {fname}: {len(sites)} PoC sites, structural invariants "
+              "verified (dual 12:1 read mux)")
+    return 0
+
+
 def run_check(sp: QueueSpec, baseline_ref: str, baseline_dir: Path | None,
               target_dir: Path, markers: bool) -> int:
     drift = False
@@ -3130,6 +3500,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
+        if args.queue == "lsiq":
+            sp = QUEUE_SPECS["lsiq"]
+            markers = (sp.markers if args.markers == "auto"
+                       else (args.markers == "on"))
+            if args.check:
+                return run_check_lsiq_poc(sp, args.baseline_ref,
+                                          args.baseline_dir, args.target_dir,
+                                          markers)
+            return run_emit_lsiq_poc(sp, args.baseline_ref, args.baseline_dir,
+                                     args.out, markers)
         if args.queue in ("all", "aiq0", "aiq1"):
             # AIQ0/AIQ1 share dp/rf_dp/pipe_entry/top with each other and with
             # the legacy BIQ reproduction; validate the combined final state.

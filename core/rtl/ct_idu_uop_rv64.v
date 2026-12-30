@@ -367,9 +367,13 @@ always @* begin
       10'b001???_??00: begin // c.fld
         if (cp0_idu_fs != 2'b00) begin
           v_illegal = 1'b0;
-          v_op_class = `UISA_OC_FP;
-          v_fn = `UISA_FN_ADD; v_ext = 16'd0;
-          v_attrs = 12'h080;
+          v_op_class = `UISA_OC_LOAD;
+          v_fn       = `UISA_FN_LD_FP;
+          v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, crs1p}; v_s0_vld = 1'b1;
+          v_opsz     = `UISA_OS_B64;
+          v_rmode    = `UISA_RM_NONE;
+          v_imm      = cld_off;
+          v_immk     = `UISA_IK_INLINE;
         end
       end
       10'b010???_??00: begin // c.lw
@@ -395,9 +399,13 @@ always @* begin
       10'b101???_??00: begin // c.fsd
         if (cp0_idu_fs != 2'b00) begin
           v_illegal = 1'b0;
-          v_op_class = `UISA_OC_FP;
-          v_fn = `UISA_FN_ADD; v_ext = 16'd0;
-          v_attrs = 12'h080;
+          v_op_class = `UISA_OC_STORE_ADDR;
+          v_fn       = `UISA_FN_ST_FP;
+          v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, crs1p}; v_s0_vld = 1'b1;
+          v_opsz     = `UISA_OS_B64;
+          v_rmode    = `UISA_RM_NONE;
+          v_imm      = cld_off;
+          v_immk     = `UISA_IK_INLINE;
         end
       end
       10'b110???_??00: begin // c.sw
@@ -596,9 +604,14 @@ always @* begin
       10'b001???_??10: begin // c.fldsp
         if (cp0_idu_fs != 2'b00) begin
           v_illegal = 1'b0;
-          v_op_class = `UISA_OC_FP;
-          v_fn = `UISA_FN_ADD; v_ext = 16'd0;
-          v_attrs = 12'h080;
+          v_op_class = `UISA_OC_LOAD;
+          v_fn       = `UISA_FN_LD_FP;
+          v_s0_cls   = `UISA_RC_INT; v_s0_idx = 6'd2; v_s0_vld = 1'b1;
+          v_opsz     = `UISA_OS_B64;
+          v_rmode    = `UISA_RM_NONE;
+          v_imm      = cldsp_off;
+          v_immk     = `UISA_IK_INLINE;
+          v_attrs    = `UISA_ATTR_COMP_SP;
         end
       end
       10'b010???_??10: begin // c.lwsp
@@ -612,6 +625,7 @@ always @* begin
           v_rmode    = `UISA_RM_SEXT;
           v_imm      = clwsp_off;
           v_immk     = `UISA_IK_INLINE;
+          v_attrs    = `UISA_ATTR_COMP_SP;
         end
       end
       10'b011???_??10: begin // c.ldsp
@@ -623,6 +637,7 @@ always @* begin
           v_d_cls    = `UISA_RC_INT; v_d_idx  = {1'b0, crd5}; v_d_vld = 1'b1;
           v_imm      = cldsp_off;
           v_immk     = `UISA_IK_INLINE;
+          v_attrs    = `UISA_ATTR_COMP_SP;
         end
       end
       10'b1000??_??10: begin // c.jr / c.mv
@@ -686,9 +701,14 @@ always @* begin
       10'b101???_??10: begin // c.fsdsp
         if (cp0_idu_fs != 2'b00) begin
           v_illegal = 1'b0;
-          v_op_class = `UISA_OC_FP;
-          v_fn = `UISA_FN_ADD; v_ext = 16'd0;
-          v_attrs = 12'h080;
+          v_op_class = `UISA_OC_STORE_ADDR;
+          v_fn       = `UISA_FN_ST_FP;
+          v_s0_cls   = `UISA_RC_INT; v_s0_idx = 6'd2; v_s0_vld = 1'b1;
+          v_opsz     = `UISA_OS_B64;
+          v_rmode    = `UISA_RM_NONE;
+          v_imm      = csdsp_off;
+          v_immk     = `UISA_IK_INLINE;
+          v_attrs    = `UISA_ATTR_COMP_SP;
         end
       end
       10'b110???_??10: begin // c.swsp
@@ -700,6 +720,7 @@ always @* begin
         v_opsz     = `UISA_OS_B32;
         v_imm      = cswsp_off;
         v_immk     = `UISA_IK_INLINE;
+        v_attrs    = `UISA_ATTR_COMP_SP;
       end
       10'b111???_??10: begin // c.sdsp
         v_illegal = 1'b0;
@@ -709,6 +730,7 @@ always @* begin
         v_s1_cls   = `UISA_RC_INT; v_s1_idx = {1'b0, crs2_5}; v_s1_vld = 1'b1;
         v_imm      = csdsp_off;
         v_immk     = `UISA_IK_INLINE;
+        v_attrs    = `UISA_ATTR_COMP_SP;
       end
       default: begin
         v_illegal = 1'b1;
@@ -1198,9 +1220,11 @@ always @* begin
               v_s1_cls   = `UISA_RC_INT; v_s1_idx = {1'b0, slot_opcode[24:20]}; v_s1_vld = 1'b1;
               v_d_cls    = `UISA_RC_INT; v_d_idx  = {1'b0, slot_opcode[11:7]};
               v_d_vld    = (slot_opcode[11:7] != 5'd0);
-              v_imm      = {30'b0, slot_opcode[26:25]};
+              v_ext      = {14'b0, slot_opcode[26:25]}; // shift exp ext_func[1:0]
+              v_imm      = 32'd0; // P2CX: imm[11:0] = final decoder offset
               v_immk     = `UISA_IK_INLINE;
-              if (slot_opcode[28]) v_attrs = 12'h040; // OFF_ZEXT (attributes[6])
+              v_attrs    = `UISA_ATTR_INDEXED |
+                           (slot_opcode[28] ? `UISA_ATTR_OFF_ZEXT : 12'd0);
               if (idx_byte) begin
                 v_opsz = `UISA_OS_B8;  v_rmode = idx_uns ? `UISA_RM_ZEXT : `UISA_RM_SEXT;
               end else if (idx_half) begin
@@ -1220,9 +1244,11 @@ always @* begin
               v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, slot_opcode[19:15]}; v_s0_vld = 1'b1;
               v_s1_cls   = `UISA_RC_INT; v_s1_idx = {1'b0, slot_opcode[24:20]}; v_s1_vld = 1'b1;
               v_s2_cls   = `UISA_RC_INT; v_s2_idx = {1'b0, slot_opcode[11:7]};  v_s2_vld = 1'b1;
-              v_imm      = {30'b0, slot_opcode[26:25]};
+              v_ext      = {14'b0, slot_opcode[26:25]}; // shift exp ext_func[1:0]
+              v_imm      = 32'd0; // P2CX: imm[11:0] = final decoder offset
               v_immk     = `UISA_IK_INLINE;
-              if (slot_opcode[28]) v_attrs = 12'h040; // OFF_ZEXT (attributes[6])
+              v_attrs    = `UISA_ATTR_INDEXED |
+                           (slot_opcode[28] ? `UISA_ATTR_OFF_ZEXT : 12'd0);
               if (idx_byte)      v_opsz = `UISA_OS_B8;
               else if (idx_half) v_opsz = `UISA_OS_B16;
               else if (idx_word) v_opsz = `UISA_OS_B32;
@@ -1232,19 +1258,36 @@ always @* begin
             if ((slot_opcode[31] == 1'b0) && (slot_opcode[30] == 1'b1) &&
                 (slot_opcode[27] == 1'b0) && (cp0_idu_fs != 2'b00)) begin
               v_illegal  = 1'b0;
-              v_op_class = `UISA_OC_FP;
-              v_fn       = 8'd0;
-              v_ext      = 16'd0;
-              v_attrs    = 12'h080;
+              v_op_class = `UISA_OC_LOAD;
+              v_fn       = `UISA_FN_LD_FP;
+              v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, slot_opcode[19:15]}; v_s0_vld = 1'b1;
+              v_s1_cls   = `UISA_RC_INT; v_s1_idx = {1'b0, slot_opcode[24:20]}; v_s1_vld = 1'b1;
+              v_ext      = {14'b0, slot_opcode[26:25]};
+              v_imm      = 32'd0;
+              v_immk     = `UISA_IK_INLINE;
+              v_attrs    = `UISA_ATTR_INDEXED |
+                           (slot_opcode[28] ? `UISA_ATTR_OFF_ZEXT : 12'd0);
+              if (slot_opcode[29]) begin // flrd/flurd
+                v_opsz = `UISA_OS_B64; v_rmode = `UISA_RM_NONE;
+              end else begin // flrw/flurw: legacy sign_extend=1 quirk
+                v_opsz = `UISA_OS_B32; v_rmode = `UISA_RM_SEXT;
+              end
             end
           end else if (slot_opcode[14:12] == 3'b111) begin // FP indexed stores
             if ((slot_opcode[31] == 1'b0) && (slot_opcode[30] == 1'b1) &&
                 (slot_opcode[27] == 1'b0) && (cp0_idu_fs != 2'b00)) begin
               v_illegal  = 1'b0;
-              v_op_class = `UISA_OC_FP;
-              v_fn       = 8'd0;
-              v_ext      = 16'd0;
-              v_attrs    = 12'h080;
+              v_op_class = `UISA_OC_STORE_ADDR;
+              v_fn       = `UISA_FN_ST_FP;
+              v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, slot_opcode[19:15]}; v_s0_vld = 1'b1;
+              v_s1_cls   = `UISA_RC_INT; v_s1_idx = {1'b0, slot_opcode[24:20]}; v_s1_vld = 1'b1;
+              v_ext      = {14'b0, slot_opcode[26:25]};
+              v_imm      = 32'd0;
+              v_immk     = `UISA_IK_INLINE;
+              v_attrs    = `UISA_ATTR_INDEXED |
+                           (slot_opcode[28] ? `UISA_ATTR_OFF_ZEXT : 12'd0);
+              if (slot_opcode[29]) v_opsz = `UISA_OS_B64;
+              else                 v_opsz = `UISA_OS_B32;
             end
           end else if (slot_opcode[14:12] == 3'b001) begin // ALU / MISC / MUL custom
             casez ({slot_opcode[31:25], slot_opcode[14:12]})
@@ -1487,7 +1530,7 @@ always @* begin
                 end
               end else if (slot_role == ROLE_AMO_LOAD) begin // AMO load half
                 v_op_class = `UISA_OC_LOAD;
-                v_fn       = `UISA_FN_LD;
+                v_fn       = `UISA_FN_LD_AMO;
                 v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, slot_opcode[19:15]}; v_s0_vld = 1'b1;
                 v_s1_cls   = `UISA_RC_INT; v_s1_idx = {1'b0, slot_opcode[24:20]}; v_s1_vld = 1'b1;
                 v_d_cls    = `UISA_RC_INT; v_d_idx  = {1'b0, slot_opcode[11:7]};
@@ -1499,7 +1542,7 @@ always @* begin
                 end
               end else begin // ROLE_AMO_STORE (store data in src2 per B9)
                 v_op_class = `UISA_OC_STORE_ADDR;
-                v_fn       = `UISA_FN_ST;
+                v_fn       = `UISA_FN_ST_AMO;
                 v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, slot_opcode[19:15]}; v_s0_vld = 1'b1;
                 v_s2_cls   = `UISA_RC_INT; v_s2_idx = {1'b0, slot_opcode[24:20]}; v_s2_vld = 1'b1;
                 if (slot_opcode[14:12] == 3'b010) v_opsz = `UISA_OS_B32;
@@ -1569,10 +1612,15 @@ always @* begin
           3'b001, 3'b010, 3'b011: begin
             if (cp0_idu_fs != 2'b00) begin
               v_illegal = 1'b0;
-              v_op_class = `UISA_OC_FP;
-              v_fn       = 8'd0;
-              v_ext      = 16'd0;
-              v_attrs    = 12'h080;
+              v_op_class = `UISA_OC_LOAD;
+              v_fn       = `UISA_FN_LD_FP;
+              v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, slot_opcode[19:15]}; v_s0_vld = 1'b1;
+              v_imm      = imm_i32;
+              v_immk     = `UISA_IK_INLINE;
+              v_rmode    = `UISA_RM_NONE;
+              if (slot_opcode[14:12] == 3'b001)      v_opsz = `UISA_OS_B16;
+              else if (slot_opcode[14:12] == 3'b010) v_opsz = `UISA_OS_B32;
+              else                                   v_opsz = `UISA_OS_B64;
             end
           end
           3'b000, 3'b101, 3'b110, 3'b111: begin
@@ -1592,10 +1640,15 @@ always @* begin
           3'b001, 3'b010, 3'b011: begin
             if (cp0_idu_fs != 2'b00) begin
               v_illegal = 1'b0;
-              v_op_class = `UISA_OC_FP;
-              v_fn       = 8'd0;
-              v_ext      = 16'd0;
-              v_attrs    = 12'h080;
+              v_op_class = `UISA_OC_STORE_ADDR;
+              v_fn       = `UISA_FN_ST_FP;
+              v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, slot_opcode[19:15]}; v_s0_vld = 1'b1;
+              v_imm      = imm_s32;
+              v_immk     = `UISA_IK_INLINE;
+              v_rmode    = `UISA_RM_NONE;
+              if (slot_opcode[14:12] == 3'b001)      v_opsz = `UISA_OS_B16;
+              else if (slot_opcode[14:12] == 3'b010) v_opsz = `UISA_OS_B32;
+              else                                   v_opsz = `UISA_OS_B64;
             end
           end
           3'b000, 3'b101, 3'b110, 3'b111: begin
@@ -1661,6 +1714,11 @@ always @* begin
               v_fn       = `UISA_FN_SFENCE;
               v_s0_cls   = `UISA_RC_INT; v_s0_idx = {1'b0, slot_opcode[19:15]}; v_s0_vld = 1'b1;
               v_s1_cls   = `UISA_RC_INT; v_s1_idx = {1'b0, slot_opcode[24:20]}; v_s1_vld = 1'b1;
+              v_ext      = {14'b0,
+                            ((slot_opcode[19:15] == 5'b0) &&
+                             (slot_opcode[24:20] == 5'b0)) ? 2'b00 :
+                            (slot_opcode[19:15] == 5'b0)  ? 2'b01 :
+                            (slot_opcode[24:20] == 5'b0)  ? 2'b10 : 2'b11};
               v_priv     = 1'b1;
               v_serb     = 1'b1;
               v_sera     = 1'b1;

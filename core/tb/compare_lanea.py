@@ -327,7 +327,7 @@ def legacy_load_expect(op, length4, role, fn, opsz, rmode, imm):
     is_indexed = length4 and (op & 0x7f) == 0x0b and (((op >> 12) & 7) == 4)
     is_stack = (not length4) and ((op & 3) == 2) and (((op >> 13) & 7) in (2, 3))
     is_lr = (fn == FN["LD_EXCL"])
-    is_amo_load = (role == 5)
+    is_amo_load = (fn == FN["LD_AMO"])
     exp = {}
     exp["atomic"] = 1 if (is_lr or is_amo_load) else 0
     exp["inst_type"] = 0x01 if is_lr else 0x00
@@ -349,7 +349,7 @@ def legacy_store_expect(op, length4, role, fn, opsz, rmode, imm):
     is_indexed = length4 and (op & 0x7f) == 0x0b and (((op >> 12) & 7) == 5)
     is_stack = (not length4) and ((op & 3) == 2) and (((op >> 13) & 7) in (6, 7))
     is_sc = (fn == FN["ST_EXCL"])
-    is_amo_store = (fn == FN["ST"]) and (role == 7)
+    is_amo_store = (fn == FN["ST_AMO"])
     exp = {}
     exp["st"] = 1
     exp["atomic"] = 1 if (is_sc or is_amo_store) else 0
@@ -397,11 +397,11 @@ def legacy_checks_for(vec, ad_luop):
             if av_imm is not None:
                 e["offset"] = av_imm & 0x1fffff
             checks.append(("pipe2", e))
-    elif av_oc == OC["LOAD"] and av_fn in (FN["LD"], FN["LD_EXCL"]):
+    elif av_oc == OC["LOAD"] and av_fn in (FN["LD"], FN["LD_EXCL"], FN["LD_AMO"]):
         checks.append(("pipe3", legacy_load_expect(
             vec["op"], bool(vec["length4"]), vec["role"], av_fn,
             av_opsz, av_rmode, av_imm or 0)))
-    elif av_oc == OC["STORE_ADDR"] and av_fn in (FN["ST"], FN["ST_EXCL"]):
+    elif av_oc == OC["STORE_ADDR"] and av_fn in (FN["ST"], FN["ST_EXCL"], FN["ST_AMO"]):
         checks.append(("pipe4", legacy_store_expect(
             vec["op"], bool(vec["length4"]), vec["role"], av_fn,
             av_opsz, av_rmode, av_imm or 0)))

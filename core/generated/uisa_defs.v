@@ -85,8 +85,12 @@
 `define UISA_FN_LEA                  128
 `define UISA_FN_LD                   144
 `define UISA_FN_LD_EXCL              145
+`define UISA_FN_LD_FP                146
+`define UISA_FN_LD_AMO               147
 `define UISA_FN_ST                   160
 `define UISA_FN_ST_EXCL              161
+`define UISA_FN_ST_FP                162
+`define UISA_FN_ST_AMO               163
 `define UISA_FN_BRCC                 176
 `define UISA_FN_JMP                  177
 `define UISA_FN_CALL                 178
@@ -122,6 +126,28 @@
 `define UISA_COND_GEU                  5
 `define UISA_COND_AL                   14
 `define UISA_COND_NV                   15
+
+// ---- attributes[11:0] bit positions/masks (P2CX) ----
+`define UISA_ATTR_BIT_AQ                 4
+`define UISA_ATTR_AQ                     12'h010
+`define UISA_ATTR_BIT_CACHE_SHARE        4
+`define UISA_ATTR_CACHE_SHARE            12'h010
+`define UISA_ATTR_BIT_CACHE_FLUSH        5
+`define UISA_ATTR_CACHE_FLUSH            12'h020
+`define UISA_ATTR_BIT_RL                 5
+`define UISA_ATTR_RL                     12'h020
+`define UISA_ATTR_BIT_OFF_ZEXT           6
+`define UISA_ATTR_OFF_ZEXT               12'h040
+`define UISA_ATTR_BIT_UNSUPPORTED        7
+`define UISA_ATTR_UNSUPPORTED            12'h080
+`define UISA_ATTR_BIT_CACHE_MMU          8
+`define UISA_ATTR_CACHE_MMU              12'h100
+`define UISA_ATTR_BIT_CSR_IMM            9
+`define UISA_ATTR_CSR_IMM                12'h200
+`define UISA_ATTR_BIT_INDEXED            10
+`define UISA_ATTR_INDEXED                12'h400
+`define UISA_ATTR_BIT_COMP_SP            11
+`define UISA_ATTR_COMP_SP                12'h800
 
 // ---- control_flow_kind[3:0] ----
 `define UISA_CF_SEQ                  0

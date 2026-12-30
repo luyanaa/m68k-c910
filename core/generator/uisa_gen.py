@@ -17,6 +17,13 @@ def emit_enum(lines, prefix, table):
     for name, val in sorted(table.items(), key=lambda kv: kv[1]):
         lines.append(f"`define {prefix}_{name:<20s} {val}")
 
+def emit_attr_bits(lines):
+    lines.append("// ---- attributes[11:0] bit positions/masks (P2CX) ----")
+    for name, bit in sorted(S.ATTR_BITS.items(), key=lambda kv: (kv[1], kv[0])):
+        mask = 1 << bit
+        lines.append(f"`define UISA_ATTR_BIT_{name:<18s} {bit}")
+        lines.append(f"`define UISA_ATTR_{name:<22s} 12'h{mask:03x}")
+
 def emit_layout(lines, tag, layout, total):
     lines.append(f"`define {tag}_WIDTH{'':14s} {total}")
     for name, (off, w) in layout.items():
@@ -27,7 +34,12 @@ def emit_layout(lines, tag, layout, total):
         lines.append(f"`define {mname}_LO{'':20s} {off}")
         lines.append(f"`define {mname}_W{'':21s} {w}")
 
-def main():
+def main(argv=None):
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--check", action="store_true",
+                    help="regenerate to memory and compare against checked-in file")
+    args = ap.parse_args(argv)
     lines = []
     lines.append("// GENERATED FILE - do not edit.")
     lines.append("// Source: core/generator/uisa_spec.py; regenerate with:")
@@ -46,6 +58,8 @@ def main():
     lines.append("")
     lines.append("// ---- condition codes (attributes[3:0] for BRCC) ----")
     emit_enum(lines, "UISA_COND", S.COND)
+    lines.append("")
+    emit_attr_bits(lines)
     lines.append("")
     lines.append("// ---- control_flow_kind[3:0] ----")
     emit_enum(lines, "UISA_CF", S.CF_KIND)
@@ -77,10 +91,21 @@ def main():
     lines.append("")
     lines.append("`endif // UISA_DEFS_V")
     out = "\n".join(lines) + "\n"
+    if args.check:
+        try:
+            cur = open(OUT).read()
+        except OSError:
+            cur = ""
+        if cur != out:
+            sys.stderr.write("DRIFT: %s\n" % OUT)
+            return 1
+        print("match: %s" % OUT)
+        return 0
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w") as f:
         f.write(out)
     print(f"wrote {OUT} ({len(lines)} lines)")
+    return 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

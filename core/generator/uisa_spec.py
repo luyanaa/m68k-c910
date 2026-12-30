@@ -20,6 +20,30 @@
 #   * AUIPC vs pseudo-AUIPC: ADD + pc_src=1; AUIPC always has imm[11:0]==0
 #     (U-type already shifted), pseudo-AUIPC has imm=2 or 4.
 #   * c.ebreak vs c.add: SYSTEM/EBREAK vs INT_ALU/ADD.
+#
+# Pass 2c canonical-extension lane 2c-A (2026-12-30): P2CX is an ENCODING RULES
+# layer over the existing 84-bit P2BX field layout (no new width). Allocations
+# documented in core/rtl/P2CX-ENCODING.md; single source facts live here:
+#   * LOAD fn 0x92 LD_FP  : scalar FP load forms (flh/flw/fld, c.fld/c.fldsp,
+#     flrw/flrd/flurw/flurd); inst_fls=1; operand_size carries width;
+#     result_mode=SEXT encodes the flrw/flurw sign_extend=1 quirk.
+#   * LOAD fn 0x93 LD_AMO : AMO load-half split piece (pipe3 atomic=1 type=00);
+#     distinct from ordinary LD even when aq=rl=0.
+#   * STORE_ADDR fn 0xA2 ST_FP : scalar FP store forms (fsh/fsw/fsd,
+#     c.fsd/c.fsdsp, fsrw/fsrd/fsurw/fsurd); inst_fls=1.
+#   * STORE_ADDR fn 0xA3 ST_AMO: AMO store-half split piece (pipe4 atomic=1
+#     type=00, mmu_req=0).
+#   * attributes[10] INDEXED : indexed custom-0 load/store marker
+#     (inst_ldr / inst_str); attributes[11] COMP_SP : compressed stack-pointer
+#     marker (lsfifo=0); attributes[6] OFF_ZEXT retains indexed ur marker.
+#   * ext_func[1:0] = shift exponent for LOAD/STORE_ADDR (legacy one-hot shift
+#     = 4'b0001 << ext_func[1:0]); indexed forms use opcode[26:25], all other
+#     memory forms use 0. imm[11:0] is always the final decoder offset (0 for
+#     indexed/atomic forms) - no offset-domain overloading.
+#   * ext_func[1:0] = SFENCE.VMA inst_mode (from rs1/rs2 zero-ness) for
+#     BARRIER/SFENCE; cache/sync BARRIER ext_func[10:0] = opcode[25:15] stays
+#     unchanged (pipe4 inst_size/inst_mode derived from that table, NOT
+#     operand_size).
 
 # ---------------------------------------------------------------------------
 # reg_class[3:0]
@@ -106,9 +130,13 @@ FN = {
     # LOAD (0x90-0x9F) — size in operand_size, sign in result_mode
     "LD":       0x90,
     "LD_EXCL":  0x91,  # load-exclusive / LR piece
+    "LD_FP":    0x92,  # scalar FP load forms (inst_fls=1, P2CX)
+    "LD_AMO":   0x93,  # AMO load-half split piece (pipe3 atomic-half marker)
     # STORE_ADDR/STORE_DATA (0xA0-0xAF)
     "ST":       0xA0,
     "ST_EXCL":  0xA1,  # store-exclusive / SC piece (writes success flag/dst)
+    "ST_FP":    0xA2,  # scalar FP store forms (inst_fls=1, P2CX)
+    "ST_AMO":   0xA3,  # AMO store-half split piece (pipe4 atomic-half marker)
     # BRANCH (0xB0-0xBF) — condition in low function bits
     "BRCC":  0xB0,   # cond code in attributes[3:0] (see COND_*)
     "JMP":   0xB1, "CALL": 0xB2, "RET": 0xB3, "JMPR": 0xB4, "CALLR": 0xB5,
@@ -141,15 +169,29 @@ COND = {
     "AL": 14, "NV": 15,
 }
 
-# attributes[11:0] bit assignment (adjudicated 2026-12-29, pass1-adjudication.md):
-#   [3:0] BRCC/SEL cond code
-#   [4]   AQ (AMO/LR/SC) or CACHE_SHARE (BARRIER)
-#   [5]   RL (AMO/LR/SC) or CACHE_FLUSH (BARRIER)
-#   [6]   indexed-load ur low-32 zero-extend
-#   [7]   UNSUPPORTED semantic flag (FP/VECTOR in pass 1)
-#   [8]   CACHE_MMU (BARRIER/CACHEOP)
-#   [9]   CSR_IMM (csr immediate form: zimm in imm[16:12], src0 field ignored)
-#   [11:10] reserved
+# attributes[11:0] bit position assignment (single source for adapter/golden;
+# originally adjudicated 2026-12-29, P2CX extension 2026-12-30):
+#   [3:0]  BRCC/SEL cond code
+#   [4]    AQ (AMO/LR/SC) or CACHE_SHARE (BARRIER)
+#   [5]    RL (AMO/LR/SC) or CACHE_FLUSH (BARRIER)
+#   [6]    indexed-load ur low-32 zero-extend (OFF_ZEXT)
+#   [7]    UNSUPPORTED semantic flag (scalar FP/VECTOR execution in pass 1)
+#   [8]    CACHE_MMU (BARRIER/CACHEOP)
+#   [9]    CSR_IMM (csr immediate form: zimm in imm[16:12], src0 field ignored)
+#   [10]   INDEXED (P2CX: custom-0 indexed load/store marker; inst_ldr/inst_str)
+#   [11]   COMP_SP (P2CX: compressed stack-pointer lsfifo=0 marker)
+ATTR_BITS = {
+    "CACHE_SHARE": 4,
+    "AQ":          4,
+    "CACHE_FLUSH": 5,
+    "RL":          5,
+    "OFF_ZEXT":    6,
+    "UNSUPPORTED": 7,
+    "CACHE_MMU":   8,
+    "CSR_IMM":     9,
+    "INDEXED":     10,
+    "COMP_SP":     11,
+}
 
 # ---------------------------------------------------------------------------
 # control_flow_kind[3:0] / commit_kind[2:0] / exception_class[5:0]
