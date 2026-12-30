@@ -1,6 +1,7 @@
 # INTEGRATION4 契约：Pass 2c pipe3/pipe4（LSIQ 双发射口）控制面 cutover
 
-状态：**草案 v0.1（2026-12-30）**，未冻结。冻结前置条件见 §9。
+状态：**草案 v0.2（2026-12-30）**，未冻结。v0.2：R recon 回填 §3/§8，
+E15 SC 侧信道终裁 + §8b mux 约束。冻结前置条件见 §9。
 本契约格式沿用 INTEGRATION2/3 模板。Pass 2a（pipe2）与 2b（pipe0+1）均已
 signoff（tag `pass2a-phase1-signoff`、`pass2b-signoff`），其 oracle 先例
 全部适用，不重复抄写，引用 `INTEGRATION2-CONTRACT.md` §7 与
@@ -90,13 +91,44 @@ LSU 侧是否有 P2BX 84bit 表达不了的载荷需求（候选缺口：T-Head 
 shift 编码、cache 子操作分类——预计落入 attributes/ext_func，待 GEN lane
 核对后冻结宽度，不排除 P2CX 独立视图）。
 
-## 3. 传输契约（模板化生成，待 R lane 输出结构事实后细化）
+## 3. 传输契约（R lane recon 回填，2026-12-30；事实源 `doc/arch/recon/lsiq-transport-recon.md`）
 
 - 沿用 Pass 2a/2b 先例全部条款（sibling 载荷、生命周期同构、DO-NOT-EDIT、
   幂等 --check、default 净表逐位一致硬门）。
-- LSIQ 结构特殊项（**待 R lane 填空**）：entry 数、create 端口结构
-  （单口/双口）、issue 仲裁、pipe3/pipe4 发射关系（同一 entry 双口 vs
-  独立调遣）、RF staging 寄存器位置、dst_preg 元数据路径。
+- **LSIQ 结构事实（R recon 终稿）**：
+  - 单队列 **12 entry × 163 bit**（`ct_idu_is_lsiq.v:1386,1092`；
+    `ct_idu_is_lsiq_entry.v:435,187,225`）；单 OPCODE 字段 [31:0]，无 per-pipe opcode。
+  - **双 create 口**：create0 低址向高分配、create1 高址向低分配，同拍可双创建
+    （`is_lsiq.v:1488-1568`）；dispatch 4→2 mux 选择信号
+    `ctrl_dp_is_dis_lsiq_create0/1_sel`（`is_dp.v:5913-5977`）；
+    **create1 sel==0 为 invalid x**（与 AIQ 模板不同——生成器必须按 LSIQ 实况）。
+  - **双独立 issue 口**：pipe3 仅发 load（`ready & load`），pipe4 仅发 store/bar
+    （`ready & (store|bar)`），同拍可发**不同** entry；同类型内 agevec 最老优先
+    （`entry:1309-1320`）；同一 entry 不可双发（上游 load/store/bar 互斥）。
+    两套独立 **12:1 one-hot read mux**（`is_lsiq.v:2393-2492`）。
+  - **无 `lsiq_xx_issue_en`**：RF valid strobe = `ctrl_rf_pipe3_inst_vld`/
+    `ctrl_rf_pipe4_inst_vld`（`rf_ctrl:917-927,934-942`，含 launch-fail 尝试，
+    flush 清）——detector strobe 沿用 2a/2b 先例接此二信号。
+  - **双 RF staging**：163-bit 整字经 `rf_pipe3_data`/`rf_pipe4_data` 分别寄存
+    （`rf_dp:1057,1063,3237-3253,3466-3479`）；decoder 组合输出**无独立输出
+    寄存器**——mux/detector 插入点 = decoder 输出至 LSU 的组合边界（同 2b）。
+  - **无 expt_vld 等价物**：pipe3 输入仅 opcode；pipe4 输入 = opcode +
+    `dst_preg[6:0]` + 3 路 cp0 广播位。pipe3/4 default 输出 x。
+  - **dst_preg 路径**：`rtu_idu_alloc_preg`（`ir_dp:1484-1488`）→ IS_DST_PREG=84
+    → LSIQ_DST_PREG=50 → entry[50:44]（独立 create_preg_clk）→
+    `pipe4_decd_dst_preg`（`rf_dp:3598`）。
+  - pop 来自 LSU（pop0/pop1 可双弹）；frz_clr = pipe3/4 lch_fail +
+    `lsu_idu_wakeup`；entry 另有 LSU 子状态机 `lsu_frz_clr`、spec_fail/bkpt/
+    unalign/already_da 等——**replay proxy 仅覆盖 frz_clr/(vld&!vld_with_frz)，
+    未含 lsu_frz_clr**（pairing 断言覆盖缺口，B1 设计时处置）。
+  - bypass：两 pipe 共享 `dp_lsiq_bypass_data`、按 create0 load/store 分派，
+    **仅 create0 可 bypass**。
+- **与 AIQ/BIQ 模板的九大偏差**（R recon 列表，GEN/B1 必处——逐条在生成器
+  site 表与 B1 设计中落实）：双 issue 口+双 12:1 mux；双 RF staging sibling；
+  create 双有效+极性分段+create1 sel0 invalid；entry port-list 锚点不同
+  （x_rdy 后是 x_rdy_clr；x_vld 后仍有 x_wait_*）；p4map 需 3 路 cp0 输入
+  （p3map 无）；decoded 输出 11/18 路逐字段 mux 无单一收口；**SC 三字段
+  特殊 mux 约束（§8b）**；共享 bypass 按 create0 分派；replay proxy 覆盖缺口。
 - pairing 证据格式沿用 `UISA_P2CPAIR FINAL site=<name> count=<n> errors=<n>`。
 
 ## 4. 等价语义（consumer-live 掩蔽，沿用 2b §4 先例+增量）
@@ -130,18 +162,29 @@ shift 编码、cache 子操作分类——预计落入 attributes/ext_func，待
 
 ## 8. opcode 残留清单（本 pass 显式不切）
 
-- `dst_preg` 物理 tag → pipe4 SC 元数据路径：**保留 legacy**。理由：recon
-  §8.3c-1 无法从 RTL 单独裁定语义（疑似陈迹）；物理 tag 是 rename 产物
-  不属于 canonical 译码面。本 pass detector 在 SC 情形下对 icc/inst_mode/
-  fence_mode 三字段**掩蔽并单独计数**，附文档化注记。⚠ 此处置为草案，
-  oracle 评审复核。
+- `dst_preg` 物理 tag → pipe4 SC 元数据路径：**保留 legacy**（R recon E15
+  终裁，2026-12-30）：**这不是陈迹也不是语义重载，而是有意的物理 tag
+  侧信道传输**——SC 的 icc/inst_mode/fence_mode 三字段在 LSU 消费端被
+  `atomic` 门控屏蔽（语义 dead），但 7-bit tag 位型经 `st_da:951-958` →
+  `wmb_entry:994-995` 透传并在 `wmb_entry.v:2087-2089` **重拼**为
+  `wmb_entry_preg`，用于 SC 成败结果写回（`wmb.v:4527-4534`/
+  `ld_wb.v:579,610-611`）。**detector 在 SC 情形掩蔽三字段并单独计数**
+  （语义级不可 canonical 化——物理 tag 是 rename 产物，不属译码面）。
+- **§8b switch mux SC 约束（E15 关键推论，B1 硬约束）**：switch 构建的
+  mux 在 SC 情形下**不得**替换 legacy dst_preg 派生值——因为该位型是
+  写回通路的 live 载体，替换将损坏 SC 写回目标。实现要求：pipe4 的
+  icc/inst_mode/fence_mode 三路 mux 的选择条件必须排除 `atomic && type==01`
+  （SC）情形保持 legacy 通路。此约束列入 B1 验收与 mutation 测试面。
+- pipe3 `inst_code` 无 opcode 出口；pipe4 `inst_code` 仍被 `ct_lsu_st_ag`
+  用于 `st_ag_mt_value`（mtval，`st_ag.v:1197-1201`）——沿用 2b §8 的
+  mtval 冻结残留先例（opcode 直喂保留）。
 - 其他 pipe 的 opcode 残留沿用 2b §8。
 
 ## 9. 冻结前置条件
 
-1. R lane LSIQ 传输结构 recon 完成（§3 填空事实齐全）。
+1. ~~R lane LSIQ 传输结构 recon 完成~~ **✅ 2026-12-30**（§3/§8 已回填）。
 2. GEN lane 生成器 LSIQ 扩展可行性核对（site 表锚点存在性）。
-3. 本契约 §1/§2/§4/§8 全部「待」项关闭。
+3. 本契约 §1/§2/§4 残余「待」项关闭（§8 已由 E15 关闭）。
 4. oracle 契约评审 NO-GO 解除。
 
 ## 10. lane 划分（冻结后 dispatch，模板沿用 2b §10）
