@@ -12,6 +12,11 @@
 > 范围精确化——`.so` 仅限普通 load/store（v0.4.1 行文"可与 load/store/
 > AMO 组合"与原子行仅许 `.aq/.rl` 存在矛盾，erratum 取限制性解释：
 > `.so` 是设备访存通道，与一致性内存原子操作语义域不相交）。
+> **✅ v1.0 编码冻结（2026-12-30）**：编码面经 oracle 四轮评审 FREEZE
+> APPROVED——16 格式目录/Scheme A6/X 辅助音节/literal 规则/D 音节语义/
+> opcode 预算 178/256/容量契约/DLC-01..23 全部冻结，事实源 =
+> `doc/arch/nwisa/encoding-v1-design.md` + `core/nwisa/analysis/catalog_draft.py`，
+> 摘要见 §8。RTL 时序验证为实施门非冻结门。
 > 冻结路径：v0.3（A 类冻结）
 > → v0.3.1（SG 反馈）→ v0.3.2/0.3.3（R3/R4/R5）→ oracle 评审
 > FREEZE-WITH-AMENDMENTS → v0.4（R6/R7/R8 + 全 blocking 修订）→
@@ -346,58 +351,103 @@ ISA 切换 = 串行化操作 + 流水线/预测器/TLB/µop cache/寄存器状�
   fault-slot/exception 元数据；**不保存任何 `@n`**（已死态，A7）。
 - **ptrace**：debug 借 RISC-V Debug 体系；NWISA 视角仅需暴露 GPR/PR/PC。
 
-## 8. 编码设计问题（v0.4 状态）
+## 8. 编码设计（**v1.0 编码冻结，2026-12-30**）
 
-- **Q1 音节/格式**：格式目录制变长，**冻结方向用户背书（R4，2026-12-30）**：
-  F3 派生格式目录（12–16 种合法布局）+ **6-bit 格式号字段** + 尾部固定
-  literal 槽 + **8-bit opcode** + `;;` group 掩码入 header。音节位置在每种
-  格式内固定。依据：V0-E/V0-E2 评估——冻结候选 T4 密度 ALU-heavy
-  38.1–41.8 / m68k-like 44.9–47.0 b/op（p=0→1），填充 2–6%。
-  **v1.0 冻结门（v0.4 oracle C1/C2 增补——全部关闭前不得冻结目录）**：
-  (a) **4–5 操作数操作编码通道**——`sel`（4）、`add.c`（4）、`adc`（5）、
-      守卫 ALU（dst+2src+guard=4）超出 O 音节 3 操作数字节容量；需宽
-      操作音节/第二操作数音节/opcode 子块其一；
-  (b) **guard 谓词与 `.aq/.rl/.be/.so` 修饰符通道**——T4 无承载字段；
-  (c) **64-bit literal 规则**：宽度判别、高低字序/对槽对齐、LIT-ref 索引
-      语义、32/64 去重交互；
-  (d) **D 音节语义**：3-bit 操作数的寄存器/立即数判别、flags 定义、
-      opcode 表映射、`;;` 与 D 槽的 grp_mask 交互；
-  (e) **opcode 预算重计**——v0.3.2 的"124/256 已分配"基于过时枚举
-      （cmp 10 条件非 6、mul/div 8 操作非 4、缺 carry/pred-logic/fence/
-      system/LR-SC-AMO/ld 全尺寸族）；按 v0.4 操作表（§16.4）精算约
-      **160–190 码点**（未含修饰符变体），8-bit opcode 仍可容纳但
-      余量 ~60–90 而非 132；修饰符若走 opcode 变体可能溢出——冻结前
-      必须产出从 §16.4 生成的完整分配表；
-  (f) **目录覆盖缺口**（V0-E2 §4.1 修正）：256/384/512 缺 no-L 格式、
-      384 缺 ≥2-L 格式（64-bit literal 无法放置）；R3"任意变长"与有限
-      格式集的关系需明文（**合法长度集 = 格式目录条目集**——R3 含义
-      是编码机制允许任意 N，目录选定条目）；
-  (g) **Q15 容量上限冻结**（T4 事实帽 13 ops/bundle——架构上限须明文）。
-  原三项补验（duplex 标定/16-reg 窗/T1 重跑）已由 V0-E2 完成或裁决
-  （T2 结论：v1.0 维持 D8 8-reg 基线）。
-- **Q2 `@n` 编码**：**Scheme A6 冻结方向（R4/R5）**——操作数字节 =
-  2-bit 类别前缀 + 6-bit 载荷 + bit5 子类细分；arch-reg 64 GPR/FPR 无需
-  算术直译；temp 4 bit 子域；小立即数免费编码。依据：V0-E §5 量化——
-  7-bit 平铺+逃逸不可行（208–216 目标 > 128 码）；R5 采纳 A6 后
-  **256/256 码点占满**（v0.4.1 修正原 240/256 表述），类别演进主渠道
-  转 opcode 空间（余量见 Q1(e) 重计 ~60–90，非原估 132）。
-  终稿随 v1.0。
+> **状态：✅ v1.0 编码冻结**。冻结路径：V0-E/V0-E2 设计空间评估 → R3/R4/
+> R5/R5′ 用户裁决 → T4 冻结候选（oracle 判不安全 C1/C2）→ ENCRE 重设计
+> （`doc/arch/nwisa/encoding-v1-design.md`）→ oracle 四轮评审
+> （B-1..B-4/M-1..M-4 → R-1..R-5 → R-6..R-13 → 终审 **FREEZE APPROVED**）。
+> **规范性事实源**：`doc/arch/nwisa/encoding-v1-design.md`（设计文档）+
+> `core/nwisa/analysis/catalog_draft.py`（机读目录/DLC/容量契约——与文档
+> 同源维护，冲突时以机读文件经校验的版本为准）。本节为摘要级登记；
+> 比特级细节以事实源为准。
+
+### 8.1 冻结的编码架构（Q1/Q2/Q6 终局）
+
+- **格式目录制变长**：16 种合法格式，6-bit 格式号入 header（48 个格式
+  码空闲预留未来扩展）；合法长度集 = {64, 96, 128, 256, 384, 480, 512}
+  bit（R3 含义：编码机制允许任意 N，目录选定条目）。音节位置在每种
+  格式内固定；音节类型：O（操作，32-bit）/ D（duplex 紧缩，32-bit 两
+  半）/ X（辅助通道，32-bit）/ L（literal，32-bit/字）。payload 容量
+  **15 音节**（grp_mask 15 bit）。
+- **16 格式目录**（`(nO,nD,nX,nL)` 四元组，机读 `FORMAT_SPECS` 为准）：
+  fmt0 64-O；fmt1 96-OL；fmt2 96-OX；fmt3 128-O3；fmt4 128-OL2；
+  fmt5 128-O2X；fmt6 128-OXL；fmt7 256-O5DX；fmt8 256-O4XL2；
+  fmt9 384-O8D2X；fmt10 384-O6D2XL2；fmt11 480-O10XL3；fmt12 512-O13X2；
+  fmt13 512-O10XL4；fmt14 512-O11X2L2；fmt15 512-O12XL2。
+  覆盖性质：全部长度类有 no-L 与 ≥2-L 条目；**短 X 格式存在**（96/128——
+  单 guard/sel 操作不再强迫 256-bit，尾部小 bundle 密度修复 −24/−27 b/op）。
+- **操作数字节 = Scheme A6 冻结**：2-bit 类别前缀 + 6-bit 载荷 + bit5
+  子类细分；ARCH_REG/TEMP/PRED/SIMM/LITREF 五类；小立即数 6-bit 符号
+  扩展域 −32..+31（R5+R5′）；比特级映射见设计文档规范性章节（E-3）。
+- **X 辅助音节通道（v1.0 冻结门 a/b 的解答）**：4–5 操作数操作（sel/
+  add.c/adc/sbc）、guard 谓词、`.aq/.rl/.be/.so` 修饰符全部由 X 音节
+  承载——**byte-aligned 字段冻结**（每字段 1 字节：guard/pq/cout/cin/
+  modifier；adc/sbc 2 字节；可跨 X 槽界；Σaux > 容量 = 格式级非法
+  DLC-11）。译码深度 ~7 级（前缀计数+8:1 字节 mux+固定切片），无变长
+  移位器；bit-packed/lane_split/W 方案经量化评估**明示否决**（rule-12
+  二进制兼容——冻结后无编码替换回退，时序风险缓解纯实施侧：译码
+  流水化/µop cache）。
+- **literal 规则冻结（冻结门 c）**：32-bit 占 1 字、64-bit 占偶对齐字对
+  （低字在前、恒 LE）；宽度判别 + 3-bit 基索引入 LITREF 载荷；canonical
+  宽度（signed32→32b）+ 按 (值,宽度) 去重；非 canonical 编码 decoder
+  必须接受（encoder canonicalize）；架构上限 8 槽、**v1 有效上限 4 槽**
+  （目录最大 nL=4）。
+- **D 音节语义冻结（冻结门 d）**：`opcode4|A3|B3|C3|flags3`——9 功能
+  （add/sub/and/or/xor/not/sll/srl/sra）×8 flags 态 = 68/128 有效组合；
+  A/B/C ∈ r0–r7；B/C 可为 unsigned SIMM 0–7（flags 判别）；两 halves 同
+  group；无 aux/literal/temp/predicate；D 是尽力密度形式，回退 O 无损。
+- **opcode 预算终稿（冻结门 e）**：113 基 + 20 guard 变体 + 44 修饰符
+  变体 = **177 语义码点** + EMPTY sentinel（`0xB1`）= **178/256 已分配**，
+  **空闲 78（`0xB2–0xFF`）明示预留 V/M/A 未来扩展**（v1.0 译码器视其为
+  格式级非法，DLC-18；版本化分配）。`li` 为纯汇编伪操作不占码点
+  （§16.4 无 li 行——操作数来源统一原则的实例）；`neg/mov` 伪操作
+  同；`nop` 为真实分配操作。presence-variant 编码（guard/修饰符在场性
+  入 opcode）在 rule-12 下**永久**，无"后转常驻字段"兼容路径。
+- **未用槽位 = EMPTY sentinel 填充（R-1）**：O 槽 sentinel opcode `0xB1`、
+  D half sentinel opcode 9——译码为**零操作**（不计 program order/
+  fault-slot/R6/group）；encoder 契约填充全部未用槽；全 sentinel bundle
+  = 格式级非法（DLC-22）。
+- **分支偏移宽度冻结（R-9）**：直接 `jmp/call` 目标 = 6-bit SIMM 小偏移
+  或 **width=0 32-bit literal 唯一**（±2GB，PC 相对基准 = 本 bundle 起始
+  PC，重定位 PC-rel32）；width=1 64-bit 分支 literal = 格式级非法
+  （DLC-23）；访存偏移 literal 同限 width=0 + imm12 域（DLC-20）。
+- **容量冻结（冻结门 g + R-4 资源契约）**：max_ops/groups/ops-per-group
+  = **13**（catalog-derived，未来版本可升——15 无硬件宽度差但会造成
+  14-15-op checker-legal-unencodable 缺口）；**max_aux 64 bit/8 byte**、
+  max_x=2、payload 总槽 nO+nD+nX+nL ≤ 15、v1 有效 literal ≤ 4。容量界
+  为**必要非充分**：format-fit 是目录查询（E_FORMAT_NO_FIT）；
+  **checker 合法 ⊋ 可编码**是明文架构性质，cliff 形态（CLIFF-1..6 登记
+  于 CAPACITY）由**编译器/bundler 在 bundle 构造期拆分**消解——编码器
+  对已成形显式 `.bundle` 绝不透明拆分（原子提交边界/`@n` 作用域不可
+  变），不可编码即报错。
+- **译码器合法性完备表 DLC-01..23**：格式号非法/空闲 opcode/操作数
+  类别 schema（DLC-19，逐 opcode opA/opB/opC 允许类别机读表）/literal
+  宽度-对齐-范围-角色冲突/谓词目标域（cmp 对立对偶编号 p2–p30 等）/
+  修饰符合法性（原子仅 .aq/.rl）/X 溢出/grp_mask 规则/CF-trap placement
+  （≤1 CF 在末非空 group、≤1 陷入，DLC-21）/空 bundle（DLC-22）/分支
+  宽度（DLC-23）。机读全文在 `catalog_draft.py`。
+- **密度终值（合成代理流，未经真实编译器校准——诚实标注）**：
+  byte-aligned 冻结方案 ALU-heavy 44.8–46.3 / m68k-like 50.7–51.1 b/op
+  （duplex p=0→1 全域）；对 T4 基线 +5.06/+4.88 b/op（p=0.5——T4 为
+  欠建模基线，不含 guard/修饰符/wide 操作成本）；RVC 级密度在 R4 冻结
+  方向下**结构性不可达**且无 spec 密度门——密度是编译器可调面，
+  非冻结门。
+- **资源类提示 `{rc=N}` 不编码**：纯逻辑层注解（checker/分配分析消费），
+  v1.0 二进制无字段，编码器丢弃。
+- **实施门（非冻结门）**：~7 级 X 译码路径 RTL 时序/面积验证为实施期
+  验证项——若不达标，缓解为译码流水化/µop cache，**绝无编码替换**
+  （oracle 终审裁决背书：纸面冻结可接受，硬件实现自由原则 4/规则 3）。
+- **原三项补验**（duplex 标定/16-reg 窗/T1 重跑）已由 V0-E2 完成或裁决
+  （T2 结论：v1.0 维持 D8 8-reg 基线）；D 捕获率证据诚实标注为
+  window-ignored 上限（受约束模型 0.9%/0.5%），密度主张不依赖 D。
+
+### 8.2 编码无关问题（维持原冻结/裁决状态）
+
 - **Q3 `;;` Group 边界语义**：**已冻结**（A3，§3.2）。
 - **Q4 谓词深度**：**已冻结**（A5，§12）。
 - **Q5 stop/bundle end**：**已冻结**——bundle 长度由 header 格式号自含，
   无独立 stop bit 流；group 边界（`;;`）是独立的 1 bit/音节或格式属性（A4）。
-- **Q6 立即数**：**尾部固定 L 槽冻结方向（R4 涵盖）**——格式号声明
-  literal 槽数；32-bit literal 占 1 字、64-bit 占 2 字；bundle 内 literal
-  去重。小立即数免费编码进操作数字节，**宽度裁决 6-bit（0–63），
-  Scheme A6（用户裁决 R5，2026-12-30；语义域后经 R5′ 精化为
-  −32..+31 符号扩展——§16.3）**——修订 v0.2 C6 的 0–31 条款。
-  依据：V0-E2 T3 量化——64-bit 移位立即数 70.1% 落在 32..63，密度收益
-  ALU-heavy -4.98 / m68k-like -2.82 b/op（p=0.5）；代价（操作数字节
-  256 码点占满、损失 ~40 个类别预留子码）经评估可承受——LIT-ref 迁入
-  TEMP16–31 原 16 码（4-bit 索引正好覆盖最大 15 槽），演进主渠道是
-  opcode 空间（余量按 Q1(e) 重计为 ~60–90——v0.4.1 修正原 132 表述）。
-  **语义精化（v0.4.1，oracle B-2）**：6-bit 字段符号扩展解释（域
-  −32..+31，见 §16.3）——同码点同成本，移位量语义不受影响。
 - **Q7 Rotating register**：**已关闭（用户裁决 R1，2026-12-30）**——
   不做架构化旋转。L 扩展重新定位为**轻量循环支持**：
   (a) trip-count 寄存器（4–8 个，Loop 寄存器草案保留）；
@@ -858,15 +908,15 @@ guard 省略 = 无条件。
 
 | # | 问题 | 状态 | 去处 |
 |---|---|---|---|
-| Q1 | 格式目录具体布局 | R4 方向背书；**v1.0 冻结门 (a)–(g) 见 §8 Q1** | v1.0 冻结 |
-| Q2 | 操作数域编码 | **Scheme A6（R4/R5）** | v1.0 冻结 |
-| Q6 | 立即数槽布局 | **尾部固定 L 槽（R4）**；64-bit literal 细则转 §8 Q1(c) | v1.0 冻结 |
+| ~~Q1~~ | ~~格式目录具体布局~~ | **✅ 关闭（v1.0 编码冻结，2026-12-30）**：冻结门 (a)–(g) 全部关闭——X 辅助音节（4-5 操作数/guard/修饰符通道）、byte-aligned 字段、16 格式目录、opcode 预算 178/256、容量契约——见 §8 | — |
+| ~~Q2~~ | ~~操作数域编码~~ | **✅ 关闭（v1.0 编码冻结）**：Scheme A6 比特级映射冻结（§8.1，E-3 规范性章节） | — |
+| ~~Q6~~ | ~~立即数槽布局~~ | **✅ 关闭（v1.0 编码冻结）**：尾部固定 L 槽 + 宽度判别/偶对齐对/canonical 去重规则全冻结（§8.1） | — |
 | ~~Q10~~ | ~~Base AMO 族 vs 仅 LR/SC~~ | **✅ 关闭（R8，2026-12-30）：LR/SC+AMO 全族 v1 冻结（§11.2）** | — |
-| Q11 | 对立谓词对/4–5 操作数操作编码通道 | v0.4 并入 §8 Q1 冻结门 (a)(b) | 随 B 类冻结 |
+| ~~Q11~~ | ~~对立谓词对/4–5 操作数操作编码通道~~ | **✅ 关闭（v1.0 编码冻结）**：X 音节 byte-aligned 通道（§8.1 冻结门 a/b 解答） | — |
 | Q12 | v1 谓词化操作白名单终稿 | **✅ 终稿（§12.1，v0.4.1 含 not）**：整数 ALU（add/sub/and/or/xor/not/sll/srl/sra）+ move；sel 自身非谓词化、守卫 sel 排除、访存排除 | oracle 复核通过 |
-| Q13 | syscall ABI 寄存器分配终稿（r0 恒零冲突待解）+ call/ret 链接寄存器 | 草案在 §7.2/§16.1（候选 r31） | 随汇编器 ABI |
+| ~~Q13~~ | ~~syscall ABI 寄存器分配终稿 + call/ret 链接寄存器~~ | **✅ 关闭（用户裁决 2026-12-30，v0.4.3 落章）**：r31 架构链接寄存器；syscall 号 r8/参 r1–r6/返 r1；函数分区见 `doc/arch/nwisa/abi.md` | — |
 | Q14 | Branch Target 寄存器（8 可选）是否需要 | 未评估 | v1.x 再议 |
-| Q15 | bundle/group 容量上限 | 待冻结——§8 Q1(g) 冻结门；T4 事实帽 13 ops/bundle | 随 B 类冻结 |
+| ~~Q15~~ | ~~bundle/group 容量上限~~ | **✅ 关闭（v1.0 编码冻结）**：13/13/13 catalog-derived + aux/槽位资源契约（§8.1） | — |
 | Q16 | µISA 演进需求包（v0.4.1 补全登记） | 新开放：predicated 写回语义载体、cmp 对写约定、macro_t.inst_len 扩容、64-bit literal imm 载体、`.be`/`.so` 属性编码、AMO 裂化属性细节、carry 四操作 function_id 与谓词进位语义、PRED_OP 谓词逻辑 function_id（pand/por/pxor/pnot/pmov）、sel→SEL_CMOV 映射与真假源序、pred_src guard vs cin 数据判别位、假守卫写回的 trace/commit 过滤规范 | 随 NWISA 译码器/后端实施 |
 | Q17 | syscall/trap 元数据的 CSR/isa_meta 字段级规则 | oracle B5 登记：bundle PC+fault slot+cause 的字段级映射 | 随系统侧实施（非 v0.4 阻塞） |
 

@@ -1,7 +1,8 @@
 # NWISA v1.0 编码重设计提案（Lane ENCRE）—— 修订轮 3（冻结候选版）
 
-> 状态：**FREEZE-CANDIDATE（oracle 第 3 轮 R-6..R-13 已全部应用，待执行
-> v1.0 编码冻结盖章；本身尚不是冻结记录）**，2026-12-30。
+> 状态：**FREEZE-CANDIDATE（oracle FREEZE APPROVED；第 3 轮 R-6..R-13 +
+> 最终非阻塞 errata E-1..E-3 已应用，待执行 v1.0 编码冻结盖章；纯文档/
+> 精度修订，未改 format/opcode/DLC 语义）**，2026-12-30。
 > 上游语义：`doc/arch/nwisa.md` **v0.4.3**（commit b48a2d0；含 R-14
 > operand-category precision、R-15 Q13 rulings、v0.4.2 `.so` erratum）。
 > `nwisa_spec.py` = `nwisa-v0.4.3-semantic-freeze`（只读导入）。
@@ -34,12 +35,16 @@
 |---|---|---|
 | **R-6 CF/trap DLC** | **Closed** | DLC-21：计数忽略 sentinel；每 bundle 至多 1 个 real CF（jmp/call/ret），且必须属于最后一个非空 group（last nonempty group = 含 last_op_slot 的 group；group 由 real op 槽间 grp_mask 界定；尾随 sentinel/X/L 不产生 group）；每 bundle 至多 1 个 real trap（syscall/ebreak）；违规格式级 ILLEGAL；trap+CF 同 bundle 合法（各自 1 限制）。新增 `CONTROL_FLOW_TRAP_RULES` 机读。 |
 | **R-7 empty-bundle** | **Closed** | DLC-22：bundle 必须含 ≥1 real non-sentinel op；全 sentinel bundle ⇒ 格式级 ILLEGAL（与 parser 拒绝空 `.bundle` 一致）；last_op_slot 仅对非空 real op 集定义；使用 last_op_slot 的规则仅适用非空 bundle。 |
-| **R-8 D fault-slot/group** | **Closed** | `D_DECODER_RULES` 更新：D sentinel half 排除 program-order/fault-slot 计数/R6/group；real halves 低→高排序，fault-slot index 在 real ops 间紧凑编号；sentinel half 非 group 成员；mixed real+sentinel D 槽含 1 real op 可带 grp 边界；both-sentinel 槽为零 op 槽 grp bit=0。可选 canonical 放置注记：real 低半/sentinel 高半，decoder 对称接受。 |
+| **R-8 D fault-slot/group** | **Closed** | `D_DECODER_RULES` 更新：D sentinel half 排除 program-order/fault-slot 计数/R6/group；real halves 按 **H0(bits[31:16], program-order first/"low") → H1(bits[15:0], program-order second/"high")** 排序，fault-slot index 在 real ops 间紧凑编号；sentinel half 非 group 成员；mixed real+sentinel D 槽含 1 real op 可带 grp 边界；both-sentinel 槽为零 op 槽 grp bit=0。可选 canonical 放置注记：real 放 H0(bits[31:16])、sentinel 放 H1(bits[15:0])；decoder 对称接受。 |
 | **R-9 branch-offset width** | **Closed** | 直接 jmp/call target = SIMM signed-6 或 **LITREF width=0 only**（32-bit signed byte offset，±2GB，PC-relative base=current bundle start，reloc PC-rel32 per spec §7.2）；width=1 64-bit branch LITREF ⇒ 格式级 ILLEGAL（DLC-23）；memory offset LITREF 必须 width=0 且 sign-extended 值 ∈[-2048,2047]，width=1 ⇒ ILLEGAL（DLC-20）；取指对齐仍是运行时 fetch-alignment exception（§16.1-3），非 decoder ILLEGAL；机读 `BRANCH_OFFSET_RULES`。 |
-| **R-10 capacity cliffs** | **Closed（决策：文档化，不加格式）** | 16-format budget FINAL；CAPACITY 增 5 个 cliff shapes + cliff_examples + checker_contract 明确引用 `max_literal_slots_effective_v1=4`。新增 `cliff_frequency.py` 量化：**smoke CLIFF-1/CLIFF-3 各 1/25=4%（s05 bundle）、synthetic programs CLIFF-2 5/87=5.75%（combined 4.46%），density streams 0/1313；>1% 已按 oracle 要求 prominent 报告（§8.3）——对无新格式决策构成挑战，但决策仍为权威；compiler/bundler 必须拆分 cliff shapes。** |
+| **R-10 capacity cliffs** | **Closed（决策：文档化，不加格式）** | 16-format budget FINAL；CAPACITY 增 **6 个 cliff shapes（CLIFF-1..CLIFF-6；E-1 补 11 ops+3L）** + cliff_examples + checker_contract 明确引用 `max_literal_slots_effective_v1=4`。新增 `cliff_frequency.py` 量化：**smoke CLIFF-1/CLIFF-3 各 1/25=4%（s05 bundle1）、synthetic programs CLIFF-2 5/87=5.75%（combined 4.46%），density streams 0/1313；>1% 已按 oracle 要求 prominent 报告（§8.3）——决策仍为权威且 s05 实为 16 槽 >15 容量过载（E-2，strengthens no-new-format）；split obligation 属 compiler/bundler 在 bundle construction 时，已形成显式 unencodable `.bundle` 必须报 `E_FORMAT_NO_FIT`，encoder 不得透明拆分。** |
 | **R-11 resource-class hint** | **Closed** | v1.0 编码无 resource-class hint 字段；`{rc=N}` 为逻辑层注解，checker/allocation analysis 使用，从不编码进 binary；encoder 丢弃；decoder 无字段；无 parser 不对称（hint 接受属 frontend 行为）。机读 `RESOURCE_CLASS_HINT.encoded_in_v1_binary=False`。 |
 | **R-12 li / spec v0.4.3** | **Closed** | `li` 仅为 assembler pseudo（`li ≡ or.d rd,r0,lit`），**永不编码**；opcode_budget/catalog opcode_table 移除 li；**语义 177 + sentinel1 = 178/256，free 78（0xB2–0xFF）**；O sentinel 重编号 **0xB1**（pre-freeze renumbering 免费）；base codes 0x00–0x70(113), guard 0x71–0x84(20), mod 0x85–0xB0(44), sentinel 0xB1(1), free 0xB2–0xFF(78)。`nop` 保留为真实分配操作。spec 版本引用全部更新到 **v0.4.3**；`nwisa_spec.py` 中 li 表项在 opcode 分配中特判 pseudo（不改 spec 文件）。 |
 | **R-13 wording** | **Closed** | DLC-11 只写 byte_aligned `Σaux_bytes >4*nX`（删除 lane_split/legacy）；DLC-17 把 encoder-fill 改为 **encoder contract**（decoder 不可检测，不是 decoder ILLEGAL 条件）；DLC-16 明确 `.so` 适用于 plain load/store **含 indexed ldx/stx**（nwisa_spec 允许 ld/st/ldx/stx 全部四 modifier；atomics aq/rl only）；D sentinel optional canonicalization note 已加。 |
+
+| **E-1 cliff taxonomy** | **Closed** | CLIFF-6 = 11 ops + 3 literal words（X0/X1；14–15 槽，capacity 内）；CLIFF-1 标签改 `≥1 literal word`；validate_catalog `max_ops≥11 & nL≥3` 替代 nL≥4；§8.3 增 smoke s03_mul_div bundle0（10 ops / 5 dedup literal words > effective4）第二不可编码 smoke bundle。 |
+| **E-2 cliff narrative** | **Closed** | s05 bundle1 记录为 **16 payload slots >15 capacity-overloaded**（13 non-D-eligible ops+2X+1L；非目录格式缺口；无论加何格式在 15-slot header capacity 内永久不可编码 → 强化 no-new-format）；**删除 “encoder must split”**：split obligation 属 compiler/bundler 在 bundle construction 阶段；已形成显式 unencodable `.bundle` 必须产生 `E_FORMAT_NO_FIT` error；encoder 绝不透明拆分（exception granularity/fault-slot PC/@n scope）。 |
+| **E-3 normative bit layout** | **Closed** | §2.5 增：Scheme A6 完整 byte 真值表 + **LITREF 精确前缀 bits[7:6]=10, bit5=0, bit4=1**（PRED bit5=1 消歧）；O 字节偏移 `opcode bits[31:24]/opA[23:16]/opB[15:8]/opC[7:0]`，LE byte0=opC, byte1=opB, byte2=opA, byte3=opcode；D half **H0=program-order first/low=bits[31:16]**，**H1=second/high=bits[15:0]**；DLC-13 显式覆盖 carry_cout/carry_cin byte bits[7:5]=0。机读 O/D/A6 layout dicts。 |
 
 （Round-2 的 R-1..R-5 仍保持生效；R-5 的 byte_aligned FINAL 仍冻结。）
 
@@ -113,14 +118,48 @@ lane=`offset//4`，slot byte=`offset%4`；未消耗 X byte=0x00，记录保留�
   槽另一半）为 sentinel；**该 fill 义务是 encoder contract，decoder 不可
   检测**（DLC-17）。
 - **R-8 D fault/group**：sentinel D half 排除 fault-slot/program-order/R6/group
-  计数；real halves 低→高排序且 fault-slot 在 real ops 中紧凑编号；mixed
-  real+sentinel D 槽有 1 real op 可带 grp 边界；both-sentinel 为零 op 槽
-  grp bit 0。Optional canonical placement：real 低半/sentinel 高半建议；decoder
-  对称接受。
+  计数；real halves 按 **H0(bits[31:16], program-order first/low) → H1
+  (bits[15:0], program-order second/high)** 排序，fault-slot 在 real ops 中紧凑
+  编号；mixed real+sentinel D 槽有 1 real op 可带 grp 边界；both-sentinel 为零
+  op 槽 grp bit 0。Optional canonical placement：real H0(bits[31:16]) / sentinel
+  H1(bits[15:0]) 建议；decoder 对称接受。
 - 为什么不用 header op-count：需 duplex-aware 计数 + count/sentinel pattern
   一致性校验，decoder 校验更复杂无收益；sentinel 每槽自描述。
 - 预算：O sentinel 占 **0xB1**；语义 op 177 + sentinel 1 = **178/256**；
   **free 78 = 0xB2–0xFF**（v1.0 ILLEGAL reserved V/M/A）。
+
+### 2.5 E-3 规范 bit-level 布局（normative，decoder-critical）
+
+**Scheme A6 操作数字节（8-bit）完整判别真值表**（bits[7] MSB）：
+
+| bits[7:6] / 条件 | 类别 | 载荷编码 |
+|---|---|---|
+| `00` | GPR | bits[5:0] = r0..r63 |
+| `01` | FPR | bits[5:0] = f0..f63（v1 预留/no F） |
+| `10`, bit5=0, bit4=0 | TEMP | bits[3:0] = @n 0..15 |
+| `10`, bit5=0, bit4=1 | **LITREF** | **精确编码前缀 `bits[7:6]=10, bit5=0, bit4=1`**（与 PRED bit5=1 消歧）；bit3=width（0=32b,1=64b）；bits[2:0]=base L 槽 0..7 |
+| `10`, bit5=1 | PRED | bits[4:0] = p0..p31（bit5=1 与 TEMP/LITREF 消歧） |
+| `11` | SIMM | bits[5:0] = two's-complement raw −32..+31 |
+
+**O 音节 32-bit 固定位/字节偏移**（与 frozen V0-E/T4 O 布局一致；bit31 为
+word MSB）：`opcode = bits[31:24]`，`opA = bits[23:16]`，`opB = bits[15:8]`，
+`opC = bits[7:0]`。小端内存相对 syllable start 字节偏移：**byte0=opC
+(bits[7:0], LSB)、byte1=opB、byte2=opA、byte3=opcode (bits[31:24], MSB)**。
+（机读 `O_SYLLABLE_LAYOUT`。）
+
+**D 音节 16-bit half 放置**（decoder-critical）：**H0 = program-order
+first / "low" = bits[31:16]**；**H1 = program-order second / "high" =
+bits[15:0]**。`low/high` 是 program-order 标签，不是 bit-position 标签：
+H0 恒为 bits[31:16]，H1 恒为 bits[15:0]。每 half 内布局仍为
+`opcode bits[15:12], A[11:9], B[8:6], C[5:3], flags[2:0]`。real halves
+fault-slot 与 program order 为 H0 先于 H1；optional canonical mixed placement
+real 放 H0 / sentinel 放 H1；decoder 对称接受 sentinel 在任一 half。（机读
+`D_SYLLABLE_LAYOUT`。）
+
+**DLC-13 高位清零（E-3 显式扩展）**：所有 predicate/guard/carry 谓词 byte
+的 **bits[7:5] 必须为 0**——显式包括 **carry_cout 与 carry_cin 的 5-bit
+字段**（`AUX_FIELD_BITS` 定义 5-bit width）；modifier byte bits[7:3] 必须
+为 0；其余未用 X byte/L 槽/sentinel 字段同样 0，nonzero ⇒ ILLEGAL。
 
 ---
 
@@ -183,9 +222,10 @@ lane=`offset//4`，slot byte=`offset%4`；未消耗 X byte=0x00，记录保留�
   **10..15 reserved ILLEGAL**（6 reserved）。
 - 合法 op/variant **68/128**：8 非 not 函数×8 + not×4（C 字段=0 且 C_imm=0）。
 - D 槽不接受 TEMP/PRED/FPR/LIT/MEM；无半槽 grp bit；**R-8**：两 real halves
-  同 group 低→高；sentinel half 非 group 成员/不计 fault；mixed real+sentinel
-  1 real op 可 grp 边界；both-sentinel grp bit 0；fault-slot index 在 real ops
-  紧凑编号。可选 canonical placement（real 低/sentinel 高，decoder 对称）。
+  同 group，程序序 H0(bits[31:16], first/low) → H1(bits[15:0], second/high)；
+  sentinel half 非 group 成员/不计 fault；mixed real+sentinel 1 real op 可 grp
+  边界；both-sentinel grp bit 0；fault-slot index 在 real ops 紧凑编号。可选
+  canonical placement（real H0 / sentinel H1，decoder 对称）。
 - D 证据：idx>63 修正；D-capable **窗口忽略 UB** smoke15.9%/synth29.7%；
   窗口内 smoke7.3%/synth0%；pair opt p=.5 ALU4.0%/con(UB)1.1%（bpo
   46.02→46.26,+0.25），m68k 2.0%/0.5%（51.04→51.18,+0.14）；constrained
@@ -307,37 +347,52 @@ format-fit 仍 E_FORMAT_NO_FIT）。13 为 catalog-derived/可升（13 vs15 无�
 | CLIFF-3 | aux_bytes >4 + ops 12–13 + ≥1 literal | nX≥2 & max_ops≥12 & nL≥1 |
 | CLIFF-4 | 12 ops + ≥3 literal words | max_ops≥12 & nL≥3 |
 | CLIFF-5 | 11 ops + ≥4 literal words | max_ops≥11 & nL≥4 |
+| **CLIFF-6** | **11 ops + 3 literal words（X0/X1；14–15 槽，capacity 内）** | **max_ops≥11 & nL≥3（E-1 补全）** |
 
-以上全部 E_FORMAT_NO_FIT，需要 compiler/bundler 拆分（或在 bundle 构造时
-避免）；另 capacity reject 例：13 guarded ALU (13B/104bit>8B/64bit)、13 adc
+以上全部 E_FORMAT_NO_FIT；**split obligation 属 compiler/bundler 在 bundle
+construction 阶段**；已形成（already-formed）显式 unencodable `.bundle` 必须
+产生 **`E_FORMAT_NO_FIT` error（一致 checker contract）**；**encoder 绝不
+透明拆分显式 `.bundle`**（会改变 exception granularity/fault-slot PC/@n
+scope）。另 capacity reject 例：13 guarded ALU (13B/104bit>8B/64bit)、13 adc
 (26B/208bit)、9 guarded (9B>8B)；>4 literal words (effective4) E_FORMAT_NO_FIT；
 13 O+2L (O13L2) 容量内但无条目 E_FORMAT_NO_FIT；5 guarded+1L 已由 fmt14
-修复（O6≤11,5B≤8,1L≤2）。
+修复（O6≤11,5B≤8,1L≤2）。**E-1: >4 literal words capacity reject 发生于
+smoke `s03_mul_div` bundle0（10 ops / 5 dedup literal words ≥ effective4）——
+第二个已知不可编码 smoke bundle。**
 
 ### 8.3 R-10 cliff 频率量化（`cliff_frequency.py`，**PROMINENT WARNING**）
 
-| corpus/dataset | bundles | CLIFF-1 | CLIFF-2 | CLIFF-3 | CLIFF-4 | CLIFF-5 |
-|---|---:|---:|---:|---:|---:|---:|
-| smoke（真实手写，13 sources） | 25 | **1 (4.00%)** | 0 | **1 (4.00%)** | 0 | 0 |
-| synthetic programs（3 sources，proxy） | 87 | 0 | **5 (5.75%)** | 0 | 0 | 0 |
-| combined corpus | 112 | 1 (0.89%) | **5 (4.46%)** | 1 (0.89%) | 0 | 0 |
-| density-stream packed bundles（n=2000,p∈{0,.5,1}） | 1313 | 0 | 0 | 0 | 0 | 0 |
+| corpus/dataset | bundles | CLIFF-1 | CLIFF-2 | CLIFF-3 | CLIFF-4 | CLIFF-5 | CLIFF-6 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| smoke（真实手写，13 sources） | 25 | **1 (4.00%)** | 0 | **1 (4.00%)** | 0 | 0 | 0 |
+| synthetic programs（3 sources，proxy） | 87 | 0 | **5 (5.75%)** | 0 | 0 | 0 | 0 |
+| combined corpus | 112 | 1 (0.89%) | **5 (4.46%)** | 1 (0.89%) | 0 | 0 | 0 |
+| density-stream packed bundles（n=2000,p∈{0,.5,1}） | 1313 | 0 | 0 | 0 | 0 | 0 | 0 |
 
-**⚠ 警告（oracle 要求 prominent）：**
-- **smoke s05_pred_cmp_sel bundle1**（13 ops, aux8 bytes, lit1）命中 CLIFF-1 与
-  CLIFF-3（smoke 25 bundle 中 1 个 = **4.00%**；combined 0.89%）。这是真实
-  手写合法 bundle，当前 16 格式无单 bundle 编码，必须由 encoder/bundler 拆分。
+**⚠ 警告（oracle 要求 prominent；E-1/E-2 精确化）：**
+- **smoke `s05_pred_cmp_sel` bundle1**（13 ops, aux8 bytes → 2 X 槽, lit1）按
+  ops/lit 形状命中 CLIFF-1 与 CLIFF-3（smoke 25 bundle 中 1 个 = **4.00%**；
+  combined 0.89%）。**E-2 精确化：该 bundle 需要 16 payload slots
+  （13 non-D-eligible ops + 2 X + 1 L）> 15 容量** ⇒ **capacity-overloaded，
+  不是单纯目录格式缺口**；即使未来增加任意 catalog format，在 15-slot header
+  capacity 下也永远无法编码（其 13 ops 均非 D-eligible）。这**强化了
+  no-new-format 决策**：最坏 smoke 反例属于容量过载而非可补格式缺口。
+- **E-1：smoke `s03_mul_div` bundle0**（10 ops / 5 dedup literal words ≥
+  effective4）命中 **>4 literal words capacity reject**——第二个已知不可编码
+  smoke bundle（effective literal limit 4；arch cap8 为未来）。
 - **synthetic programs** 命中 CLIFF-2 **5/87 = 5.75%**（combined 4.46% >1%）：
-  该合成生成器在 9-op bundle 中同时放入 >4 aux bytes 与 >2 literal words
+  合成生成器在 9-op bundle 中同时放入 >4 aux bytes 与 >2 literal words
   （高 guard/modifier + 大 offset/常量假设产物，非真实编译器分布）。
 - density-stream 实际 packed bundles **0/1313（0.00%）**：packer 总是选择
-  可编码 bundle（自然避开 cliff）。
-- **结论**：CLIFF-1/3 在 smoke 达 4%（手写合法用例）、CLIFF-2 在 synthetic
-  programs 达 5.75%（>1%）**挑战 R-10 不新增格式决策**；按 orchestrator 决策
-  仍保持 16 格式 FINAL，不新增格式；**compiler/bundler 必须实现 cliff 拆分**
-  （smoke 编码器测试必须能拆分 s05 bundle），并在真实工作负载上持续监控
-  频率。生产真实编译器分布预期远低于 synthetic proxy，但 smoke 用例本身是
-  明确反例，必须记录且不可忽略。
+  可编码 bundle（自然避开 cliff）。CLIFF-6 在全部数据中 0 次。
+- **结论**：CLIFF-1/3 在 smoke 达 4%（且由 E-2 证实是容量过载）、CLIFF-2 在
+  synthetic programs 达 5.75%（>1%）**挑战 R-10 不新增格式决策**；按
+  orchestrator 决策仍保持 16 格式 FINAL，不新增格式。**split obligation 属
+  compiler/bundler 在 bundle construction 阶段**；已形成显式 unencodable
+  `.bundle` 必须返回 **`E_FORMAT_NO_FIT` error**（与 checker contract 一致），
+  **encoder 绝不透明拆分**（否则改变 exception granularity/fault-slot PC/@n
+  scope）；真实工作负载上线后监控频率。生产真实编译器分布预期远低于
+  synthetic proxy，但 smoke 用例本身是明确反例，必须记录且不可忽略。
 
 ### 8.4 机读完整性（M-4 + R-1..R-13）
 
@@ -351,9 +406,12 @@ format-fit 仍 E_FORMAT_NO_FIT）。13 为 catalog-derived/可升（13 vs15 无�
 `resource_class_hint`（R-11 not encoded）、`control_flow_trap_rules`
 （R-6/R-7）、`d_decoder_rules`（R-8）、`decoder_legality_rules` DLC-01..23。
 `validate_catalog()`：全部扩展校验 + 新 DLC 一致性（ID 连续、DLC-11 只
-byte_aligned、DLC-17 0xB1+encoder contract、DLC-16 ldx/stx+v0.4.3、DLC-21/22/23
-存在、无 li opcode、resource hint false、cliff shapes 文档化、
-checker_contract 引用 effective4、cliff 不变量）→ 返回 `[]`。
+byte_aligned、DLC-13 carry_cout/carry_cin bits[7:5]、DLC-17 0xB1+encoder
+contract、DLC-16 ldx/stx+v0.4.3、DLC-21/22/23 存在、无 li opcode、
+resource hint false、cliff shapes CLIFF-1..6 文档化、max_ops≥11 & nL≥3 cliff
+不变量、checker_contract 引用 effective4）→ 返回 `[]`。**E-1..E-3 增补**：
+CAPACITY CLIFF-6（11 ops+3L）、known smoke s03/s05 notes、`o_syllable_layout`、
+`d_syllable_layout`、`scheme_a6_byte_map`。
 
 ---
 
@@ -438,7 +496,7 @@ seed 已修 args.seed；1–3 op 段模型为 synthetic proxy 非实测布局。
 | DLC-10 | illegal modifier：atomic be=1 或 ord=3(.so) ILLEGAL；atomics ord∈{none,aq,rl}；load/store（含 ldx/stx）8 组合合法 |
 | **DLC-11** | **X overflow（v1 decoder 仅 byte_aligned）：Σaux_bytes >4*nX ⇒ ILLEGAL**（无 lane_split/legacy 措辞） |
 | DLC-12 | grp_mask：last_op_slot（最高 real op 槽）；X/L、zero-op/sentinel 槽、j==last_op_slot（trailing-group hole）、j≥payload_slots 的 bit 必须 0；仅 O/D real 槽且 j<last_op_slot 可 1；否则 ILLEGAL |
-| DLC-13 | 未用/保留位=0：X 记录高位、未用 X byte、未引用 L 槽、sentinel 字段；D `not` C=0 且 C_imm=0 显式；L pair-half 角色计数（32/64-low/64-high 不重叠；冲突 ILLEGAL）；literal tracking 忽略 sentinel 槽；否则 ILLEGAL |
+| DLC-13 | 未用/保留位=0：X 记录高位——**所有 predicate/guard/carry 谓词 byte bits[7:5] 必须 0（显式含 carry_cout 与 carry_cin 5-bit 字段；AUX_FIELD_BITS 定义 5-bit width）**、modifier bits[7:3] 必须 0；未用 X byte、未引用 L 槽、sentinel 字段；D `not` C=0 且 C_imm=0 显式；L pair-half 角色计数（32/64-low/64-high 不重叠；冲突 ILLEGAL）；literal tracking 忽略 sentinel 槽；否则 ILLEGAL |
 | DLC-14 | D opcode 10..15 reserved ILLEGAL；D sentinel9；D 操作数 GPR r0–7/SIMM0–7；not C/C_imm=0 |
 | DLC-15 | 格式容量不变量（O+D+X+L≤15, O+2D≤13, nX≤2, nL≤8/effective4）由 catalog validation 保证 |
 | **DLC-16** | **.so-on-atomic**：v0.4.2 erratum carried in v0.4.3：`.so` 仅 plain load/store **含 indexed ldx/stx**（nwisa_spec ld/st/ldx/stx 四 modifier）；atomics 仅 `.aq/.rl`（无 .so/.be）；拒 atomic .so/.be 权威 |
@@ -456,9 +514,10 @@ seed 已修 args.seed；1–3 op 段模型为 synthetic proxy 非实测布局。
 `RESOURCE_CLASS_HINT.encoded_in_v1_binary=False`。
 
 **D 附加规则（R-8）**：D sentinel9 excluded from fault/program/group；real
-halves low→high compact fault index；mixed real+sentinel 1 real op 可 grp
-boundary；both-sentinel grp bit0；optional canonical real-low/sentinel-high；
-`not` C/C_imm=0。
+halves 程序序 H0(bits[31:16], first/low) → H1(bits[15:0], second/high)，fault
+index 在 real ops 紧凑编号；mixed real+sentinel 1 real op 可 grp boundary；
+both-sentinel grp bit0；optional canonical real-H0(bits[31:16])/sentinel-H1
+(bits[15:0])；`not` C/C_imm=0。
 
 ---
 
@@ -490,10 +549,13 @@ FINAL（R-10，不再扩33）；R-4 fmt14 final；R-5 byte_aligned final；li �
    （R-5）**。
 2. **真实编译器/DBT guard/modifier 频率标定**：当前 synthetic proxy；真实流
    重跑 density 作工具链验证，不改冻结编码。
-3. **Cliff 拆分实现与监控（R-10）**：smoke s05 bundle（CLIFF-1/3，smoke 4%）、
-   synthetic programs CLIFF-2（5.75%）已 >1% 警告；compiler/bundler 必须实现
-   E_FORMAT_NO_FIT cliff 拆分；真实工作负载上线后监控频率；16 格式 budget
-   仍 FINAL（orchestrator 决策不加格式）。
+3. **Cliff 拆分实现与监控（R-10/E-1/E-2）**：smoke s05 bundle1 为 16 槽 >15
+   容量过载（CLIFF-1/3 标签，4%）；smoke s03 bundle0 为 5 dedup literals
+   > effective4（E-1，第二不可编码 smoke bundle）；synthetic CLIFF-2 5.75%；
+   compiler/bundler 在 **bundle construction** 阶段实现 cliff 规避/拆分；
+   已形成显式 unencodable `.bundle` 必须产生 **`E_FORMAT_NO_FIT` error**，
+   **encoder 绝不透明拆分**；真实工作负载上线后监控频率；16 格式 budget
+   FINAL（orchestrator 决策不加格式；E-2 s05 容量过载强化该决策）。
 4. 未来 v1.x 演进（非 v1.0 开放项）：>8 L 槽 / capacity 提升 / 新 V/M/A
    格式使用 78 free 码，需版本升级。
 

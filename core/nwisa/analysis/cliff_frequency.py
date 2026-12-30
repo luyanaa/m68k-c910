@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """R-10 cliff-shape frequency quantification.
 
-The final 16-format budget has five documented cliff shapes that satisfy
+The final 16-format budget has six documented cliff shapes that satisfy
 capacity bounds but have no catalog format (E_FORMAT_NO_FIT; compiler/bundler
-must split):
+must avoid/split during bundle construction; an already-formed explicit
+unencodable .bundle must produce E_FORMAT_NO_FIT error, and encoder must NEVER
+transparently split it):
   CLIFF-1: 13 ops + >=1 literal word
   CLIFF-2: aux_bytes > 4 and literal words > 2
   CLIFF-3: aux_bytes > 4 and ops in {12,13} and >=1 literal word
   CLIFF-4: 12 ops + >=3 literal words
   CLIFF-5: 11 ops + >=4 literal words
+  CLIFF-6: 11 ops + 3 literal words (E-1 completion; E-1 fixes label of CLIFF-1
+           to ">=1 literal word")
 
 Measured on:
   1) assembled corpus bundles (smoke + synthetic representative programs),
@@ -42,12 +46,13 @@ import measure_corpus as MC         # noqa: E402
 from nwisa.asm.assembler import assemble_file  # noqa: E402
 
 SHAPES = OrderedDict([
-    ("CLIFF-1 13ops+1L", lambda ops, aux, lit: ops >= 13 and lit >= 1),
+    ("CLIFF-1 13ops+>=1L", lambda ops, aux, lit: ops >= 13 and lit >= 1),
     ("CLIFF-2 aux>4+L>2", lambda ops, aux, lit: aux > 4 and lit > 2),
     ("CLIFF-3 aux>4+ops12-13+L",
      lambda ops, aux, lit: aux > 4 and ops >= 12 and lit >= 1),
     ("CLIFF-4 12ops+3L", lambda ops, aux, lit: ops >= 12 and lit >= 3),
-    ("CLIFF-5 11ops+4L", lambda ops, aux, lit: ops >= 11 and lit >= 4),
+    ("CLIFF-5 11ops+>=4L", lambda ops, aux, lit: ops >= 11 and lit >= 4),
+    ("CLIFF-6 11ops+3L", lambda ops, aux, lit: ops == 11 and lit == 3),
 ])
 
 
@@ -130,6 +135,32 @@ def analyze_density_streams(n, seed):
     return total, shape_counts
 
 
+
+def known_smoke_notes():
+    """E-1/E-2 known unencodable smoke bundles (precision notes)."""
+    notes = []
+    from nwisa.asm.assembler import assemble_file
+    import json
+    from nwisa.spec import nwisa_spec as SPEC
+    for case, bi, tag in (("s03_mul_div", 0, "s03_mul_div bundle0"),
+                          ("s05_pred_cmp_sel", 1,
+                           "s05_pred_cmp_sel bundle1")):
+        path = os.path.join(_CORE, "nwisa", "tests", "smoke", case,
+                            "case.nwisa")
+        ir = json.loads(assemble_file(path)["ir_json"])
+        ops = [op for g in ir["bundles"][bi]["groups"]
+               for op in g["ops"]]
+        lit = _bundle_lit_words(ops)
+        aux = sum(MC.aux_bytes_demand(SPEC.resolve_mnemonic(op["mnemonic"])[0],
+                                      op) for op in ops)
+        import math
+        x_slots = 0 if aux == 0 else math.ceil(aux / 4)
+        slots = len(ops) + x_slots + lit
+        notes.append("%s: ops=%d aux_bytes=%d X_slots=%d lit_words=%d "
+                     "O+X+L slots=%d" % (tag, len(ops), aux, x_slots, lit,
+                                         slots))
+    return notes
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--n", type=int, default=2000)
@@ -197,6 +228,14 @@ def main():
         "over_1pct_shapes": [x[0] for x in over],
         "cliff_shape_definitions": list(SHAPES.keys()),
     }
+    notes = known_smoke_notes()
+    print("\nKnown unencodable smoke bundles (E-1/E-2 precision):")
+    for note in notes:
+        print("  " + note)
+    print("  note: s05 bundle1 is 16 payload slots > 15 capacity => "
+          "CAPACITY-overloaded (not merely a format gap); s03 bundle0 has "
+          "5 dedup literal words > effective v1 limit 4")
+    out["known_smoke_notes"] = notes
     print("\nJSON: " + json.dumps(out, sort_keys=True))
     return 0
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Machine-readable FREEZE-CANDIDATE catalog draft for NWISA v1.0 encoding.
 
-Status: oracle round-3 R-6..R-13 applied (pre-freeze candidate, not stamped).
+Status: oracle FREEZE APPROVED; non-blocking errata E-1..E-3 applied (last
+pre-freeze revision; no format/opcode/DLC semantics changed).
 Imports nwisa_spec.py v0.4.3 read-only; stdlib only.
 
 Round-3 (final) resolutions encoded here:
@@ -9,7 +10,8 @@ Round-3 (final) resolutions encoded here:
     group; one real trap; sentinels ignored; trap+CF legal) and nonempty
     real-op bundle DLC (all-sentinel ILLEGAL).
   * R-8: D sentinel half excluded from fault/group counting; real halves
-    low->high compact fault indices; mixed real+sentinel slot rules.
+    H0(bits[31:16], program-order first/low)->H1(bits[15:0], second/high)
+    compact fault indices; mixed real+sentinel slot rules.
   * R-9: branch target SIMM signed-6 or width=0 LITREF only (32-bit PC-rel
     signed byte offset, base current bundle start, reloc PC-rel32); width=1
     branch LITREF ILLEGAL; memory offset LITREF width=0 only; alignment is
@@ -60,6 +62,60 @@ HEADER_LAYOUT = OrderedDict([
                   "doc": "reserved, must be 0 in v1.0 (format-level ILLEGAL)"}),
 ])
 
+# E-3 normative bit-level layout definitions.
+O_SYLLABLE_LAYOUT = OrderedDict([
+    ("word_bit_layout", OrderedDict([
+        ("opcode", "bits[31:24]"),
+        ("opA", "bits[23:16]"),
+        ("opB", "bits[15:8]"),
+        ("opC", "bits[7:0]"),
+    ])),
+    ("little_endian_byte_offsets_from_syllable_start", OrderedDict([
+        ("byte0", "opC (bits[7:0], least significant byte)"),
+        ("byte1", "opB (bits[15:8])"),
+        ("byte2", "opA (bits[23:16])"),
+        ("byte3", "opcode (bits[31:24], most significant byte)"),
+    ])),
+    ("note",
+     "Field sequence follows the frozen V0-E/T4 O layout: bit31 is MSB of the "
+     "32-bit O syllable word; in little-endian memory the lowest-address byte "
+     "byte0 holds opC and byte3 holds opcode."),
+])
+
+SCHEME_A6_BYTE_MAP = OrderedDict([
+    ("bits[7:6]=00", OrderedDict([
+        ("category", "GPR"),
+        ("payload", "bits[5:0] = GPR index r0..r63"),
+    ])),
+    ("bits[7:6]=01", OrderedDict([
+        ("category", "FPR"),
+        ("payload", "bits[5:0] = FPR index f0..f63 (v1 reserved/no F ops)"),
+    ])),
+    ("bits[7:6]=10, bit5=0, bit4=0", OrderedDict([
+        ("category", "TEMP"),
+        ("payload", "bits[3:0] = @n temp index 0..15 (bit5=0, bit4=0)"),
+    ])),
+    ("bits[7:6]=10, bit5=0, bit4=1", OrderedDict([
+        ("category", "LITREF"),
+        ("payload", "LITREF exact byte prefix: bits[7:6]=10, bit5=0, bit4=1; "
+                    "bit3=width (0=32-bit, 1=64-bit); bits[2:0]=base L-slot "
+                    "index 0..7"),
+    ])),
+    ("bits[7:6]=10, bit5=1", OrderedDict([
+        ("category", "PRED"),
+        ("payload", "bits[4:0] = predicate index p0..p31; bit5=1 "
+                    "disambiguates PRED from TEMP/LITREF"),
+    ])),
+    ("bits[7:6]=11", OrderedDict([
+        ("category", "SIMM"),
+        ("payload", "bits[5:0] = two's-complement raw small immediate "
+                    "-32..+31"),
+    ])),
+    ("note",
+     "cat10 truth table: bit5=0 splits bit4=0 TEMP vs bit4=1 LITREF; bit5=1 "
+     "is PRED. LITREF encoding is unambiguously bits[7:6]=10, bit5=0, bit4=1."),
+])
+
 # Architecture capacity / resource contract (gate g + amendment B-3).
 CAPACITY = OrderedDict([
     ("max_payload_slots", 15),
@@ -92,24 +148,31 @@ CAPACITY = OrderedDict([
      "max_x_syllables, max_aux_bits_per_bundle (or max_aux_bytes_per_bundle "
      "in byte-aligned mode), or total payload slot budget. Capacity bounds "
      "are necessary, not sufficient: format-fit remains a catalog query "
-     "(E_FORMAT_NO_FIT); the R-10 cliff shapes below have no v1.0 format and "
-     "require compiler/bundler splitting."),
+     "(E_FORMAT_NO_FIT); the R-10 cliff shapes below have no v1.0 format: "
+     "compiler/bundler must avoid/split them during bundle construction; an "
+     "already-formed explicit unencodable .bundle must produce E_FORMAT_NO_FIT "
+     "error and encoder must NEVER transparently split it (exception "
+     "granularity/fault-slot PC/@n scope)."),
     ("effective_literal_limit_note",
      "catalog max nL = 4 is the EFFECTIVE literal limit for v1.0; the "
      "architecture cap max_literal_slots=8 is reserved for future formats. "
      "Any bundle needing >4 literal words (or >4 64-bit pair slots) is "
      "E_FORMAT_NO_FIT despite satisfying architecture max_literal_slots."),
     ("cliff_shapes_final_16_format_budget", [
-        "CLIFF-1: 13 ops + 1 literal word (needs max_ops>=13 and nL>=1; no "
-        "format) => E_FORMAT_NO_FIT; split required",
+        "CLIFF-1: 13 ops + >=1 literal word (needs max_ops>=13 and nL>=1; no "
+        "format) => E_FORMAT_NO_FIT (formed bundle; compiler/bundler must "
+        "avoid/split during bundle construction)",
         "CLIFF-2: aux_bytes > 4 + literal words > 2 (needs nX>=2 and nL>=3; "
-        "no format) => E_FORMAT_NO_FIT; split required",
+        "no format) => E_FORMAT_NO_FIT",
         "CLIFF-3: aux_bytes > 4 + ops 12-13 + >=1 literal (needs nX>=2, "
-        "max_ops>=12, nL>=1; none) => E_FORMAT_NO_FIT; split required",
-        "CLIFF-4: 12 ops + 3 literal words (needs max_ops>=12 and nL>=3; "
-        "none) => E_FORMAT_NO_FIT; split required",
-        "CLIFF-5: 11 ops + 4 literal words (needs max_ops>=11 and nL>=4; "
-        "none) => E_FORMAT_NO_FIT; split required",
+        "max_ops>=12, nL>=1; none) => E_FORMAT_NO_FIT",
+        "CLIFF-4: 12 ops + >=3 literal words (needs max_ops>=12 and nL>=3; "
+        "none) => E_FORMAT_NO_FIT",
+        "CLIFF-5: 11 ops + >=4 literal words (needs max_ops>=11 and nL>=4; "
+        "none) => E_FORMAT_NO_FIT",
+        "CLIFF-6: 11 ops + 3 literal words (X0 or X1; 14-15 payload slots, "
+        "within capacity; needs max_ops>=11 and nL>=3; no format) => "
+        "E_FORMAT_NO_FIT",
     ]),
     ("cliff_examples", [
         "CAPACITY REJECT: 13 guarded ALU => byte_aligned 13 aux bytes=104 bit "
@@ -117,9 +180,20 @@ CAPACITY = OrderedDict([
         "CAPACITY REJECT: 13 adc/sbc => 26 aux bytes=208 bit >8 bytes; also "
         "exceeds slot budget",
         "CAPACITY REJECT: 9 guarded ALU => 9 aux bytes > max_aux_bytes=8",
-        "E_FORMAT_NO_FIT (R-10 cliffs, 16 budget FINAL): CLIFF-1..CLIFF-5 "
+        "E_FORMAT_NO_FIT (R-10 cliffs, 16 budget FINAL): CLIFF-1..CLIFF-6 "
         "above; >4 literal words (effective v1 4, arch 8 future); 13 O ops + "
-        "2 literal words (O13L2 within capacity bounds but no catalog entry)",
+        "2 literal words (O13L2 within capacity bounds but no catalog entry). "
+        "Declared explicit unencodable .bundle => E_FORMAT_NO_FIT error; "
+        "NEVER transparently split by encoder (would change exception "
+        "granularity/fault-slot PC/@n scope); split belongs to compiler/"
+        "bundler during bundle construction",
+        "KNOWN UNENCODABLE SMOKE: s03_mul_div bundle0 = 10 ops / 5 dedup "
+        "literal words (>= effective4 literal limit) => capacity/effective-"
+        "literal reject",
+        "KNOWN UNENCODABLE SMOKE: s05_pred_cmp_sel bundle1 = 16 payload slots "
+        "> 15 capacity (13 non-D-eligible ops + 2 X for aux8 bytes + 1 L) => "
+        "CAPACITY-overloaded, not merely catalog gap: no format within 15-slot "
+        "header capacity could ever encode it regardless of catalog additions",
         "FIXED (R-4): 5 guarded ALU + 1 literal fits fmt14 512-O11 X2 L2 "
         "(O6<=11, 5 aux bytes<=8, 1 L<=2)",
     ]),
@@ -160,6 +234,26 @@ D_HALF_LAYOUT = OrderedDict([
     ("flags", {"bits": [2, 0], "width": 3,
                "role": "bit2=size(0=.w,1=.d), bit1=B_is_imm, bit0=C_is_imm"}),
 ])
+D_SYLLABLE_LAYOUT = OrderedDict([
+    ("half0_H0_program_order_first_low", OrderedDict([
+        ("bit_range", "bits[31:16]"),
+        ("role", "program-order first / 'low' half (earlier op; earlier fault "
+                 "slot if real)"),
+    ])),
+    ("half1_H1_program_order_second_high", OrderedDict([
+        ("bit_range", "bits[15:0]"),
+        ("role", "program-order second / 'high' half (later op; later fault "
+                 "slot if real)"),
+    ])),
+    ("within_each_half", dict(D_HALF_LAYOUT)),
+    ("note",
+     "Program-order low/first = H0 = bits[31:16]; high/second = H1 = "
+     "bits[15:0].  These are program-order labels, not bit-position labels: "
+     "H0 always occupies bits[31:16] and H1 always bits[15:0]. D sentinel "
+     "half excluded from program order/fault/group; optional canonical "
+     "placement puts real op in H0 and sentinel in H1."),
+])
+
 D_OPCODE_TABLE = OrderedDict([
     (0, "add"), (1, "sub"), (2, "and"), (3, "or"), (4, "xor"),
     (5, "not"), (6, "sll"), (7, "srl"), (8, "sra"),
@@ -296,8 +390,9 @@ SENTINELS = OrderedDict([
          "allowed because slot bears one real op; both-sentinel slot is a "
          "zero-op slot with grp_mask bit 0)"),
         ("canonical_placement_note_optional",
-         "encoder SHOULD place the real op in the low half and sentinel in "
-         "the high half when a D syllable has one real half; decoder accepts "
+         "encoder SHOULD place the real op in the first/program-order-low half "
+         "(H0 = bits[31:16]) and sentinel in the second/high half (H1 = "
+         "bits[15:0]) when a D syllable has one real half; decoder accepts "
          "either half as sentinel (zero-op semantics symmetric)"),
     ])),
     ("encoder_rule",
@@ -389,8 +484,8 @@ D_DECODER_RULES = OrderedDict([
                             "A/B/C fields and flags must all be 0 (else "
                             "ILLEGAL); encoder contract fills unused D halves "
                             "(not decoder-detectable); optional canonical "
-                            "placement: real op low half / sentinel high half, "
-                            "decoder symmetric"),
+                            "placement: real op H0 (bits[31:16]) / sentinel "
+                            "H1 (bits[15:0]); decoder symmetric"),
     ("D_opcode_10_15", "reserved D opcode 10..15 => format-level ILLEGAL"),
     ("D_A_always_gpr", "A field always GPR r0-7; no category bits"),
     ("D_B_C_form", "B/C are GPR r0-7 when *_imm=0, SIMM unsigned 0..7 when 1"),
@@ -398,11 +493,14 @@ D_DECODER_RULES = OrderedDict([
                      "otherwise format-level ILLEGAL (valid combos 4 vs 8)"),
     ("D_group_mask", "D slot two real halves share one group (no half-slot "
                      "grp_mask bit; boundary applies after both); real halves "
-                     "canonical order low->high; sentinel half is NOT a group "
+                     "canonical order H0(bits[31:16], program-order first/low)"
+                     "->H1(bits[15:0], program-order second/high); sentinel "
+                     "half is NOT a group "
                      "member; mixed real+sentinel slot carries one real op and "
                      "may carry grp_mask boundary after syllable; both-sentinel "
                      "slot = zero-op slot with grp_mask bit 0 (R-8)"),
-    ("D_fault_slots", "real D halves are ordered low->high; each real half "
+    ("D_fault_slots", "real D halves ordered H0(bits[31:16], first/low)->"
+                      "H1(bits[15:0], second/high); each real half "
                       "has its own fault-slot index compacted among REAL "
                       "non-sentinel ops (sentinel halves excluded from "
                       "program-order/fault-slot counting, R-8)"),
@@ -503,8 +601,11 @@ DECODER_LEGALITY_RULES = [
              "payload_slots; bit j may be 1 only at an O/D slot containing "
              ">=1 real op with j < last_op_slot; otherwise ILLEGAL"},
     {"id": "DLC-13", "class": "F",
-     "rule": "unused/reserved bits must be 0: X record high bits (pred[7:5], "
-             "mod[7:3]), unused X bytes, unreferenced L slots, O/D sentinel "
+     "rule": "unused/reserved bits must be 0: X record high bits -- ALL "
+             "predicate/guard/carry predicate byte bits[7:5] must be 0 "
+             "(including carry_cout and carry_cin 5-bit fields) and modifier "
+             "bits[7:3] must be 0; unused X bytes, unreferenced L slots, "
+             "O/D sentinel "
              "operand/flags fields; D `not` must have C field=0 AND "
              "flags.C_imm=0 (explicit); L pair-half reference accounting: "
              "width=1 claims even base (64-low) + base+1 (64-high), width=0 "
@@ -889,8 +990,8 @@ def validate_catalog(specs=None, capacity=None):
             errs.append("cliff invariant broken: nX>=2, max_ops>=12, nL>=1")
         if any(f["max_ops"] >= 12 and f["nL"] >= 3 for f in formats):
             errs.append("cliff invariant broken: max_ops>=12 and nL>=3")
-        if any(f["max_ops"] >= 11 and f["nL"] >= 4 for f in formats):
-            errs.append("cliff invariant broken: max_ops>=11 and nL>=4")
+        if any(f["max_ops"] >= 11 and f["nL"] >= 3 for f in formats):
+            errs.append("cliff invariant broken: max_ops>=11 and nL>=3")
     # R-1/R-2: 256-opcode table & sentinel consistency, operand-category schema.
     optable = _opcode_table()
     if len(optable) != 256:
@@ -956,14 +1057,17 @@ def validate_catalog(specs=None, capacity=None):
         errs.append("DLC-22 empty-bundle rule missing")
     if "width=0" not in by_id["DLC-23"] or "width=1" not in by_id["DLC-23"]:
         errs.append("DLC-23 branch offset width freeze missing")
+    if "carry_cout" not in by_id["DLC-13"] or "carry_cin" not in by_id["DLC-13"] \
+            or "bits[7:5]" not in by_id["DLC-13"]:
+        errs.append("E-3: DLC-13 must cover carry_cout/carry_cin bits[7:5]")
     if any(e["mnemonic"] == "li" for e in optable):
         errs.append("R-12: li must not have an allocated opcode")
     if RESOURCE_CLASS_HINT["encoded_in_v1_binary"] is not False:
         errs.append("R-11: resource-class hint must not be encoded")
     if any("CLIFF-%d" % i not in " ".join(
             CAPACITY.get("cliff_shapes_final_16_format_budget", []))
-           for i in range(1, 6)):
-        errs.append("R-10: cliff shapes CLIFF-1..5 not fully documented")
+           for i in range(1, 7)):
+        errs.append("R-10/E-1: cliff shapes CLIFF-1..6 not fully documented")
     if "max_literal_slots_effective_v1=4" not in \
             CAPACITY["checker_contract"]:
         errs.append("R-10: checker_contract must reference effective literal 4")
@@ -984,6 +1088,9 @@ def catalog_to_dict():
         ("status", "DESIGN PROPOSAL - amendment round - not a freeze"),
         ("spec_version_imported", "nwisa-v0.4.3-semantic-freeze"),
         ("header", dict(HEADER_LAYOUT)),
+        ("o_syllable_layout", dict(O_SYLLABLE_LAYOUT)),
+        ("d_syllable_layout", dict(D_SYLLABLE_LAYOUT)),
+        ("scheme_a6_byte_map", dict(SCHEME_A6_BYTE_MAP)),
         ("capacity", dict(CAPACITY)),
         ("formats", formats),
         ("d_half_syllable", {"layout": dict(D_HALF_LAYOUT),
