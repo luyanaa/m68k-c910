@@ -135,7 +135,7 @@ def operand_byte_demand(entry, op):
 
 
 def aux_bits_demand(entry, op):
-    """Redesign auxiliary-syllable demand in bits for this operation."""
+    """Redesign auxiliary-syllable demand in bit-packed bits (comparison)."""
     base = base_mnemonic(op["mnemonic"])
     bits = 0
     if op.get("guard") is not None:
@@ -149,6 +149,24 @@ def aux_bits_demand(entry, op):
     if op.get("suffixes"):
         bits += 3                      # be(1)+ord(2) modifier field
     return bits
+
+
+def aux_bytes_demand(entry, op):
+    """Byte-aligned primary X demand: 1 byte per predicate/mod field;
+    adc/sbc = 2 bytes (cout, cin); overflow contract 4 bytes per X syllable."""
+    base = base_mnemonic(op["mnemonic"])
+    by = 0
+    if op.get("guard") is not None:
+        by += 1
+    if base == "sel":
+        by += 1
+    if base in ("add.c", "sub.c"):
+        by += 1
+    if base in ("adc", "sbc"):
+        by += 2
+    if op.get("suffixes"):
+        by += 1
+    return by
 
 
 def literal_demand(op):
@@ -219,7 +237,7 @@ def d_eligible(entry, op, require_window=True):
         k = o["kind"]
         if k == SPEC.KIND_ARCH_REG:
             idx = parse_reg_idx(o["value"])
-            if idx is None or idx > 31:
+            if idx is None or idx > 63:
                 return False
             if require_window and idx > 7:
                 return False
@@ -268,6 +286,8 @@ def analyze_program(ir, src_name):
         "aux_bits_hist": Counter(),
         "aux_bits_by_family": Counter(),
         "aux_total_bits": 0,
+        "aux_bytes_hist": Counter(),
+        "aux_total_bytes": 0,
         "ops_with_aux": 0,
         "operand_byte_demand_hist": Counter(),
         "operand_bytes_total": 0,
@@ -335,9 +355,12 @@ def analyze_program(ir, src_name):
                         stats["small_imm_values"][v] += 1
 
                 ab = aux_bits_demand(entry, op)
+                aby = aux_bytes_demand(entry, op)
                 stats["aux_bits_hist"][ab] += 1
+                stats["aux_bytes_hist"][aby] += 1
                 stats["aux_bits_by_family"][fam] += ab
                 stats["aux_total_bits"] += ab
+                stats["aux_total_bytes"] += aby
                 if ab:
                     stats["ops_with_aux"] += 1
 
@@ -389,6 +412,8 @@ def aggregate(stats_list, label):
         "aux_bits_hist": Counter(),
         "aux_bits_by_family": Counter(),
         "aux_total_bits": 0,
+        "aux_bytes_hist": Counter(),
+        "aux_total_bytes": 0,
         "ops_with_aux": 0,
         "operand_byte_demand_hist": Counter(),
         "operand_bytes_total": 0,
@@ -471,11 +496,17 @@ def build_markdown_report(results):
                         mid, 100.0 * mid / imm_total))
         aux_hist = ", ".join("%db:%d" % (b, c)
                              for b, c in sorted(agg["aux_bits_hist"].items()))
-        lines.append("aux demand (redesign): total=%d bits, avg=%.2f bits/op, "
-                     "ops_with_aux=%.1f%%; per-op histogram %s"
+        bytes_hist = ", ".join("%dB:%d" % (b, c)
+                              for b, c in sorted(agg["aux_bytes_hist"].items()))
+        lines.append("aux demand (redesign): packed=%d bits (%.2f b/op); "
+                     "byte-aligned primary=%d bytes (%.2f B/op); "
+                     "ops_with_aux=%.1f%%; packed hist %s; byte hist %s"
                      % (agg["aux_total_bits"],
                         agg["aux_total_bits"] / ops,
-                        100.0 * agg["ops_with_aux"] / ops, aux_hist))
+                        agg["aux_total_bytes"],
+                        agg["aux_total_bytes"] / ops,
+                        100.0 * agg["ops_with_aux"] / ops, aux_hist,
+                        bytes_hist))
         byfam = ", ".join("%s=%d" % (k, v)
                           for k, v in sorted(agg["aux_bits_by_family"].items())
                           if v)
@@ -486,7 +517,8 @@ def build_markdown_report(results):
                      % (agg["max_operand_byte_demand"],
                         agg["operand_bytes_total"] / ops, obh))
         lines.append("D8-eligible (in r0-r7/SIMM0-7 window): %d/%d ops (%.1f%%); "
-                     "D-capable ignoring GPR window: %d/%d (%.1f%%)"
+                     "D-capable ignoring GPR window (UPPER BOUND; assumes all "
+                     "64 GPRs allocatable to r0-r7): %d/%d (%.1f%%)"
                      % (agg["d_eligible_ops"], ops,
                         100.0 * agg["d_eligible_ops"] / ops,
                         agg["d_capable_ops"], ops,
@@ -496,7 +528,7 @@ def build_markdown_report(results):
             so = src["ops"] or 1
             lines.append("  source %-24s ops=%4d guards=%4.1f%% mod_ops=%4.1f%% "
                          "lit_ops=%4.1f%% aux_b/op=%.2f ops/b=%.2f max_ops/b=%d "
-                         "max_ops/g=%d D-capable=%.1f%%"
+                         "max_ops/g=%d D-capable(UB)=%.1f%% auxB/op=%.2f"
                          % (src["source"], src["ops"],
                             100.0 * src["guards"] / so,
                             100.0 * src["modifier_ops"] / so,
@@ -505,7 +537,8 @@ def build_markdown_report(results):
                             src["ops"] / max(src["bundles"], 1),
                             src["max_ops_per_bundle"],
                             src["max_ops_per_group"],
-                            100.0 * src["d_capable_ops"] / so))
+                            100.0 * src["d_capable_ops"] / so,
+                            src["aux_total_bytes"] / so))
         lines.append("")
     return "\n".join(lines)
 
@@ -533,9 +566,15 @@ def main():
                                  % (path, [str(e) for e in res["errors"]]))
                 return 2
             ir = json.loads(res["ir_json"])
-            per.append(analyze_program(ir, os.path.basename(path)))
+            src_name = os.path.basename(path)
+            if src_name == "case.nwisa":
+                src_name = os.path.basename(os.path.dirname(path)) + "/case.nwisa"
+            per.append(analyze_program(ir, src_name))
         agg = aggregate(per, label)
         agg["_sources"] = per
+        if label == "programs":
+            agg["label"] = ("programs (SYNTHETIC representative proxies; "
+                            "not real NWISA compiler/DBT)")
         results[label] = agg
         raw[label] = {"per_source": per, "aggregate": agg}
 

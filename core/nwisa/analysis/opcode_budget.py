@@ -214,10 +214,14 @@ def compute():
             d_functions.append({"mnemonic": e["mnemonic"],
                                 "sizes": list(e["sizes"])})
     d_size_variants = sum(len(f["sizes"]) for f in d_functions)
-    # flags[2] = size (0=.w,1=.d), flags[1] = B_is_imm, flags[0] = C_is_imm
-    # -> 8 flag states per function, already including the 2 size variants.
+    # flags[2] = size (0=.w,1=.d), flags[1] = B_is_imm, flags[0] = C_is_imm.
+    # 8 functions use all 8 flag states (2 size x 2 B_imm x 2 C_imm = 8).
+    # `not` has no C source: C_imm must be 0 (and C field 0), so only
+    # 2 size x 2 B_imm = 4 valid flag states => 8*8 + 4 = 68 legal combos.
     flag_states = 8
-    d_legal_combos = len(d_functions) * flag_states
+    not_like = [f for f in d_functions if f["mnemonic"] == "not"]
+    d_legal_combos = (len(d_functions) - len(not_like)) * flag_states \
+        + len(not_like) * 4
 
     alloc_entries, alloc_used = allocate_opcodes()
     assert alloc_used == base_total + guard_variant_points + mod_presence_points
@@ -262,6 +266,7 @@ def compute():
             "functions": d_functions,
             "function_size_pairs": d_size_variants,
             "flag_states": 8,
+            "not_valid_flag_states": 4,
             "legal_op_variant_combos": d_legal_combos,
             "reserved_opcodes": 16 - len(d_functions),
         },
@@ -325,8 +330,8 @@ def render_text(out):
                     - out["free_opcode_range"][0] + 1))
     d = out["d_table"]
     lines.append("")
-    lines.append("D-syllable table: %d functions x 8 flag states (size + B/C "
-                 "imm) ="
+    lines.append("D-syllable table: %d functions; 8 state flags (size + B/C "
+                 "imm), not uses 4 (C_imm must 0) ="
                  " %d / %d op/variant codes; %d function-size pairs (%d reserved"
                  " opcodes)"
                  % (len(d["functions"]),

@@ -1,27 +1,31 @@
 #!/usr/bin/env python3
 """Density validation of the v1.0 encoding redesign vs the T4 baseline.
 
-Reproduces the V0-E2 benchmark mixes with the exact T4 prototype
-(core/generator/nwisa_enc_proto.py imported read-only) and packs the same
-synthetic operation stream through the redesigned catalog
-(catalog_draft.py: O/D/X/L slots, auxiliary X pool, revised coverage).
+Amendment round:
+  * B-1: X auxiliary fields modeled in three variants and compared honestly:
+      - "bitpacked"  : original global bit-packed sequential stream (10-12 mux);
+      - "byte_aligned": PRIMARY - one 8-bit lane per predicate/modifier field
+                        (adc/sbc = 2 lanes); contiguous across X syllables;
+      - "lane_split" : HYBRID - fixed byte lanes: bits[4:0]=5-bit predicate
+                       subfield, bits[7:5]=3-bit modifier subfield; independent
+                       ordinal streams co-located in a lane (bounded byte mux);
+      - "word_local" : alternative bit-packed-within-32-bit-word (reported for
+                       comparison; serial packing state, not preferred).
+  * M-1: D duplex capture modeled both optimistically (any two eligible ops)
+    and constrained (adjacent stream ops only + R6 same-group RAW/WAW legality
+    + canonical low-half/high-half order); both capture rates and bpo shown.
+  * B-2: density tables are re-run with the amended short-X catalog in
+    catalog_draft.py; tail workloads are measured by tail_density.py.
+  * M-2: no arbitrary catalog-vs-aux decomposition; total cost vs the
+    under-modeled T4 baseline is stated explicitly.
 
-Reports per (mix, p_dup):
-  * T4 baseline bpo (V0-E2 numbers: ALU-heavy 41.79..38.11,
-    m68k-like 47.00..44.87),
-  * redesign on unaugmented ops (isolates catalog coverage changes),
-  * redesign final with measured realistic guard/modifier/carry aux demand
-    (corpus rates from measure_corpus.py output; parameters documented),
-  * aux demand fraction and W-syllable alternative lower-bound penalty,
-  * pad%, dpx%, literal words, aux bits/op,
-  * a guard-frequency sensitivity table at p_dup=0.5.
+Every number is deterministic from n/seed and the V0-E2 synthetic mixes.
 
 Usage:
     python3 core/nwisa/analysis/density_v1.py [--n 4000] [--seed 1234]
         [--guard-sweep 0.05,0.10,0.15]
 
-Deterministic; Python stdlib only.  Reads nwisa_enc_proto.py +
-catalog_draft.py + nwisa_spec.py read-only.
+Reads nwisa_enc_proto.py + catalog_draft.py + nwisa_spec.py read-only.
 """
 
 from __future__ import annotations
@@ -55,12 +59,8 @@ def _load_proto():
 PROTO = _load_proto()
 
 # Measured corpus guard/modifier/carry frequencies for the representative
-# mixes (see measure_corpus.py per-source output, programs/*.nwisa):
-#   alu_heavy.nwisa : guards 14.4%, modifier ops 4.4%, carry 8/319=2.5%
-#   m68k_like.nwisa : guards 10.4%, modifier ops 7.1%, carry 8/326=2.5%
-# Carries are rare overall; model conversion of OTHER ops at the measured
-# overall rate.  These are explicit assumptions (no NWISA compiler exists
-# yet); the guard sensitivity sweep shows the dependence.
+# SYNTHETIC programs (see measure_corpus.py per-source output).  These are not
+# real NWISA compiler/DBT measurements; guard sensitivity is shown below.
 MIX_RATES = {
     "ALU-heavy": {"guard": 0.144, "modifier": 0.044, "carry": 0.025},
     "m68k-like": {"guard": 0.104, "modifier": 0.071, "carry": 0.025},
@@ -69,6 +69,26 @@ MIX_RATES = {
 D_ELIGIBLE_KINDS = {"ALU", "SHIFT", "MOV"}
 GUARDABLE_KINDS = {"ALU", "SHIFT", "MOV", "BRANCH"}
 MEM_KINDS = {"LOAD", "STORE"}
+X_MODES = ("bitpacked", "word_local", "lane_split", "byte_aligned")
+PRIMARY_X_MODE = "byte_aligned"
+
+# Auxiliary record width table (bits inside a lane / packed bits)
+FIELD_BITS = {
+    "guard_predicate": 5,
+    "sel_pq": 5,
+    "carry_cout": 5,
+    "carry_cin": 5,
+    "modifier": 3,
+}
+# Byte-aligned primary: each predicate/guard field = 1 byte; adc/sbc = two
+# separate byte fields (cout, cin); modifier = 1 byte.  One field per byte.
+FIELD_BYTES = {
+    "guard_predicate": 1,
+    "sel_pq": 1,
+    "carry_cout": 1,
+    "carry_cin": 1,
+    "modifier": 1,
+}
 
 
 @dataclass
@@ -78,24 +98,28 @@ class AOp:
     lit_bits: int = 0
     lit_value: object = None
     dup_ok: bool = True
-    guard: bool = False
-    modifier: bool = False
-    aux_bits: int = 0
+    aux_fields: list = field(default_factory=list)  # [(field_name, bits)]
     extra_gpr_operands: int = 0
 
     def temps(self):
         return sum(1 for o in self.operands if o.cls == "TEMP")
 
-    def n_operand_bytes(self):
-        return len(self.operands) + self.extra_gpr_operands
+    @property
+    def has_aux(self):
+        return bool(self.aux_fields)
+
+    @property
+    def aux_bits_packed(self):
+        return sum(w for _n, w in self.aux_fields)
+
+    @property
+    def aux_bytes(self):
+        # byte-aligned: one byte lane per field (adc/sbc have 2 fields)
+        return sum(FIELD_BYTES[_n] for _n, _w in self.aux_fields)
 
 
 def augment_ops(proto_ops, mix, seed, rates):
-    """Attach guard/modifier/carry auxiliary demands to proto ops.
-
-    Uses the prototype's deterministic hash so assignments do not consume the
-    operation-generation RNG (and are reproducible).
-    """
+    """Attach guard/modifier/carry auxiliary field records to proto ops."""
     n = len(proto_ops)
     g = rates.get("guard", 0.0)
     m = rates.get("modifier", 0.0)
@@ -109,30 +133,27 @@ def augment_ops(proto_ops, mix, seed, rates):
 
     out = []
     for i, op in enumerate(proto_ops):
-        aux = 0
-        guard = False
-        mod = False
+        fields = []
         extra_gpr = 0
         if op.kind in GUARDABLE_KINDS:
-            h = PROTO._unit_hash(i, seed, salt=11)
-            if h < g_adj:
-                guard = True
-                aux += 5
+            if PROTO._unit_hash(i, seed, salt=11) < g_adj:
+                fields.append(("guard_predicate", 5))
         if op.kind in MEM_KINDS:
-            h = PROTO._unit_hash(i, seed, salt=23)
-            if h < m_adj:
-                mod = True
-                aux += 3
+            if PROTO._unit_hash(i, seed, salt=23) < m_adj:
+                fields.append(("modifier", 3))
         if op.kind == "SEL":
-            aux += 5                       # pq in auxiliary pool
+            fields.append(("sel_pq", 5))
         if op.kind == "OTHER":
-            h = PROTO._unit_hash(i, seed, salt=37)
-            if h < c_adj:
-                extra_gpr = 1              # payload rd,ra,rb (proto has 2 regs)
+            if PROTO._unit_hash(i, seed, salt=37) < c_adj:
+                extra_gpr = 1
                 h2 = PROTO._unit_hash(i, seed, salt=41)
-                aux += 5 if h2 < 0.65 else 10  # add.c/sub.c vs adc/sbc
+                if h2 < 0.65:
+                    fields.append(("carry_cout", 5))
+                else:
+                    fields.append(("carry_cout", 5))
+                    fields.append(("carry_cin", 5))
         out.append(AOp(op.kind, op.operands, op.lit_bits, op.lit_value,
-                       op.dup_ok, guard, mod, aux, extra_gpr))
+                       op.dup_ok, fields, extra_gpr))
     return out
 
 
@@ -141,7 +162,7 @@ def _D_eligible(op):
         return False
     if not op.dup_ok:
         return False
-    if op.aux_bits:
+    if op.aux_fields:
         return False
     if op.lit_bits:
         return False
@@ -156,6 +177,47 @@ def _D_eligible(op):
     return True
 
 
+def _gpr_dest(op):
+    if op.kind not in D_ELIGIBLE_KINDS or not op.operands:
+        return None
+    o = op.operands[0]
+    if o.cls == "GPR" and o.idx != 0:      # r0 write is architecturally ignored
+        return ("GPR", o.idx)
+    return None
+
+
+def _gpr_reads(op):
+    reads = set()
+    if op.kind not in D_ELIGIBLE_KINDS:
+        return reads
+    for o in op.operands[1:]:
+        if o.cls == "GPR":
+            reads.add(("GPR", o.idx))
+    return reads
+
+
+def _gpr_writes(op):
+    d = _gpr_dest(op)
+    return {d} if d is not None else set()
+
+
+def _pair_legal(first, second):
+    """R6 same-group legality for a D pair in canonical low->high order.
+
+    Same-group RAW (first writes -> second reads) and WAW (both write same
+    reg) are illegal.  WAR (first reads -> second writes) is legal; r0 writes
+    are not architectural writes; self read/write legal.
+    """
+    w1 = _gpr_writes(first)
+    if not w1:
+        return True
+    r2 = _gpr_reads(second)
+    w2 = _gpr_writes(second)
+    if w1 & (r2 | w2):
+        return False
+    return True
+
+
 def _canonical_lit_width(value):
     if -(1 << 31) <= value <= (1 << 31) - 1:
         return 32
@@ -163,9 +225,8 @@ def _canonical_lit_width(value):
 
 
 def _lit_words(lit_dict):
-    """lit_dict: value -> proto lit_bits (max seen). Canonical counts."""
     words = 0
-    for val, bits in lit_dict.items():
+    for val, _bits in lit_dict.items():
         if val is None:
             continue
         w = _canonical_lit_width(val)
@@ -179,14 +240,62 @@ def _lit_fits_index(lit_dict, nL):
     words = _lit_words(lit_dict)
     if words > nL:
         return False
-    # canonical layout: 64-bit pairs at even indices 0,2,... then 32-bit.
-    # max base index must be <= 7 (3-bit LIT-ref index).
     p64 = sum(1 for v in lit_dict if v is not None and
               _canonical_lit_width(v) == 64)
     n32 = sum(1 for v in lit_dict if v is not None and
               _canonical_lit_width(v) == 32)
     max_idx = max(2 * p64 - 2 if p64 else 0, 2 * p64 + n32 - 1 if n32 else 0)
     return max_idx <= 7
+
+
+def _x_words_for_prefix(ops, lim, mode):
+    """Return list x_words[m] = X syllables needed for prefix of length m."""
+    out = [0] * (lim + 1)
+    if mode == "bitpacked":
+        bits = 0
+        for i in range(1, lim + 1):
+            bits += ops[i - 1].aux_bits_packed
+            out[i] = 0 if bits == 0 else math.ceil(bits / 32)
+        return out
+    if mode == "byte_aligned":
+        nbytes = 0
+        for i in range(1, lim + 1):
+            nbytes += ops[i - 1].aux_bytes
+            out[i] = 0 if nbytes == 0 else math.ceil(nbytes / 4)
+        return out
+    if mode == "lane_split":
+        # HYBRID: each byte lane has a fixed 5-bit predicate subfield
+        # (bits[4:0]) and a fixed 3-bit modifier subfield (bits[7:5]).
+        # Predicate fields and modifier fields form two independent ordinal
+        # streams; lane index = ordinal // 4.  Bounded offset decode: byte
+        # lane mux + fixed bits, no variable bit shift.
+        npred = 0
+        nmod = 0
+        for i in range(1, lim + 1):
+            for name, _w in ops[i - 1].aux_fields:
+                if name == "modifier":
+                    nmod += 1
+                else:
+                    npred += 1
+            out[i] = 0 if max(npred, nmod) == 0 \
+                else math.ceil(max(npred, nmod) / 4)
+        return out
+    if mode == "word_local":
+        # bit-pack sequentially, but never let a field cross a 32-bit word
+        word = 0
+        pos = 0
+        for i in range(1, lim + 1):
+            for _name, w in ops[i - 1].aux_fields:
+                if pos + w > 32:
+                    word += 1
+                    pos = 0
+                pos += w
+                if pos == 32:
+                    word += 1
+                    pos = 0
+            out[i] = word + (1 if pos > 0 else 0)
+        return out
+    raise ValueError(mode)
 
 
 @dataclass
@@ -198,7 +307,8 @@ class PackResult:
     d_ops: int = 0
     lit_words: int = 0
     aux_ops: int = 0
-    aux_bits: int = 0
+    aux_bits_packed: int = 0
+    aux_bytes: int = 0
     x_slots_used: int = 0
     fmt_hist: Counter = field(default_factory=Counter)
 
@@ -211,10 +321,15 @@ class PackResult:
         return self.padding_bits / self.total_bits if self.total_bits else 0.0
 
 
-def pack_v1(formats, ops, temp_limit=16, dup_window=8):
-    """Greedy prefix packer for O/D/X/L formats."""
+def pack_v1(formats, ops, temp_limit=16, d_mode="optimistic",
+            x_mode=PRIMARY_X_MODE):
+    """Greedy prefix packer for O/D/X/L formats.
+
+    d_mode: 'optimistic' (any 2 eligible ops can pair) or 'constrained'
+            (adjacent stream pair + R6 same-group legal + canonical order).
+    x_mode: 'bitpacked' | 'word_local' | 'byte_aligned'.
+    """
     n_ops = len(ops)
-    # per-format precomputed slot counts
     fdata = []
     for f in formats:
         fdata.append((f, f["nO"], f["nD"], f["nX"], f["nL"],
@@ -224,103 +339,128 @@ def pack_v1(formats, ops, temp_limit=16, dup_window=8):
     res = PackResult()
     while start < n_ops:
         lim = min(max_prefix, n_ops - start)
-        mustO = [0] * (lim + 1)
         canD = [0] * (lim + 1)
         temps = [0] * (lim + 1)
-        auxsum = [0] * (lim + 1)
-        ausops = [0] * (lim + 1)
         litdict = [{} for _ in range(lim + 1)]
         cur_lit = {}
+        # constrained matching DP over adjacency edges in the prefix
+        d_ok = [_D_eligible(ops[start + i]) for i in range(lim)]
+        edge = [d_ok[i] and d_ok[i + 1] and
+                _pair_legal(ops[start + i], ops[start + i + 1])
+                for i in range(lim - 1)]
+        dp = [0] * (lim + 1)
         for i in range(1, lim + 1):
             op = ops[start + i - 1]
-            mustO[i] = mustO[i - 1]
-            canD[i] = canD[i - 1]
             temps[i] = temps[i - 1] + op.temps()
-            auxsum[i] = auxsum[i - 1] + op.aux_bits
-            ausops[i] = ausops[i - 1] + (1 if op.aux_bits else 0)
+            canD[i] = canD[i - 1] + (1 if d_ok[i - 1] else 0)
             if op.lit_bits:
                 cur_lit = dict(cur_lit)
                 cur_lit[op.lit_value] = max(cur_lit.get(op.lit_value, 0),
                                             op.lit_bits)
             litdict[i] = cur_lit
-            if _D_eligible(op):
-                canD[i] += 1
+            if i >= 2 and edge[i - 2]:
+                dp[i] = max(dp[i - 1], dp[i - 2] + 1)
             else:
-                mustO[i] += 1
+                dp[i] = dp[i - 1]
+        x_words = _x_words_for_prefix([ops[start + i] for i in range(lim)],
+                                      lim, x_mode)
         best = None
         for f, nO, nD, nX, nL, bits, payload in fdata:
             max_m = min(nO + 2 * nD, lim)
             for m in range(max_m, 0, -1):
                 if temps[m] > temp_limit:
                     continue
-                if auxsum[m] > 32 * nX:
+                if x_words[m] > nX:
                     continue
                 if not _lit_fits_index(litdict[m], nL):
                     continue
-                d_used = min(nD, canD[m] // 2)
-                leftover = canD[m] - 2 * d_used
-                o_used = mustO[m] + leftover
+                pairs_avail = dp[m] if d_mode == "constrained" \
+                    else canD[m] // 2
+                d_used = min(nD, pairs_avail)
+                o_used = m - 2 * d_used
                 if o_used > nO:
                     continue
                 key = (round(bits / m, 6), -m, bits)
                 if best is None or key < best[0]:
-                    best = (key, f, m, d_used, o_used, litdict[m])
+                    best = (key, f, m, d_used, o_used, litdict[m],
+                            x_words[m])
                 break
         if best is None:
-            raise RuntimeError("redesign catalog cannot encode op %d (kind=%s "
-                               "aux=%d lit=%s temps=%d)"
+            raise RuntimeError("catalog cannot encode op %d (kind=%s fields=%s "
+                               "lit=%s temps=%d mode=%s/%s)"
                                % (start, ops[start].kind,
-                                  ops[start].aux_bits, ops[start].lit_value,
-                                  ops[start].temps()))
-        _, f, m, d_used, o_used, ldict = best
+                                  ops[start].aux_fields,
+                                  ops[start].lit_value, ops[start].temps(),
+                                  d_mode, x_mode))
+        _, f, m, d_used, o_used, ldict, xw = best
         lit_w = _lit_words(ldict)
         prefix = ops[start:start + m]
-        aux_bits = sum(op.aux_bits for op in prefix)
-        x_used = 0 if aux_bits == 0 else math.ceil(aux_bits / 32)
-        used_slots = o_used + d_used + x_used + lit_w
+        used_slots = o_used + d_used + xw + lit_w
         res.total_bits += f["bundle_bits"]
         res.bundles += 1
         res.ops += m
         res.padding_bits += (f["payload_slots"] - used_slots) * 32
         res.d_ops += 2 * d_used
         res.lit_words += lit_w
-        res.aux_ops += sum(1 for op in prefix if op.aux_bits)
-        res.aux_bits += aux_bits
-        res.x_slots_used += x_used
+        res.aux_ops += sum(1 for op in prefix if op.aux_fields)
+        res.aux_bits_packed += sum(op.aux_bits_packed for op in prefix)
+        res.aux_bytes += sum(op.aux_bytes for op in prefix)
+        res.x_slots_used += xw
         res.fmt_hist[f["fmt"]] += 1
         start += m
     assert res.ops == n_ops
     return res
 
 
-def run_one(mix, p, n, seed, rates):
-    proto_ops = PROTO.gen_ops(mix, n, seed, p, PROTO.TEMP_ARCH_CAP)
-    freeze = PROTO.make_freeze_catalog()
-    r_t4 = PROTO.fast_pack("T4", freeze, proto_ops, mix, p,
-                           PROTO.TEMP_ARCH_CAP)
-    # unaugmented redesign (catalog coverage delta only)
-    unaug = [AOp(op.kind, op.operands, op.lit_bits, op.lit_value, op.dup_ok)
-             for op in proto_ops]
-    redes_fmts = CAT.make_formats()
-    r_cat = pack_v1(redes_fmts, unaug, PROTO.TEMP_ARCH_CAP)
-    aug = augment_ops(proto_ops, mix, seed, rates)
-    r_fin = pack_v1(redes_fmts, aug, PROTO.TEMP_ARCH_CAP)
+def _result_dict(r, label=""):
     return {
-        "t4_bpo": r_t4.bpo, "t4_pad": 100.0 * r_t4.padding_bits / r_t4.total_bits,
-        "t4_dpx": 100.0 * r_t4.duplex_fraction,
-        "t4_ops": r_t4.bundle_sizes, "t4_litw": r_t4.literal_words,
-        "cat_bpo": r_cat.bpo, "cat_pad": 100.0 * r_cat.pad_frac,
-        "cat_dpx": 100.0 * r_cat.d_ops / r_cat.ops,
-        "cat_litw": r_cat.lit_words,
-        "fin_bpo": r_fin.bpo, "fin_pad": 100.0 * r_fin.pad_frac,
-        "fin_dpx": 100.0 * r_fin.d_ops / r_fin.ops,
-        "fin_litw": r_fin.lit_words,
-        "aux_ops_frac": r_fin.aux_ops / r_fin.ops,
-        "aux_bits_per_op": r_fin.aux_bits / r_fin.ops,
-        "x_slots_used": r_fin.x_slots_used,
-        "x_slots_per_op": r_fin.x_slots_used / r_fin.ops,
-        "fin_fmt_hist": r_fin.fmt_hist,
+        "tag": label,
+        "bpo": r.bpo,
+        "pad": 100.0 * r.pad_frac,
+        "dpx": 100.0 * r.d_ops / r.ops,
+        "lit_words": r.lit_words,
+        "aux_ops_frac": r.aux_ops / r.ops,
+        "aux_bits_packed_per_op": r.aux_bits_packed / r.ops,
+        "aux_bytes_per_op": r.aux_bytes / r.ops,
+        "x_slots_used": r.x_slots_used,
+        "x_slots_per_op": r.x_slots_used / r.ops,
+        "fmt_hist": r.fmt_hist,
+        "bundles": r.bundles,
     }
+
+
+def _prep_stream(mix, p, n, seed, rates):
+    proto_ops = PROTO.gen_ops(mix, n, seed, p, PROTO.TEMP_ARCH_CAP)
+    aug = augment_ops(proto_ops, mix, seed, rates)
+    return proto_ops, aug
+
+
+def _pack_stream(proto_ops, aug, forms, mix, p, x_mode, d_mode):
+    r_t4 = PROTO.fast_pack("T4", PROTO.make_freeze_catalog(), proto_ops, mix,
+                           p, PROTO.TEMP_ARCH_CAP)
+    r_fin = pack_v1(forms, aug, PROTO.TEMP_ARCH_CAP,
+                    d_mode=d_mode, x_mode=x_mode)
+    out = _result_dict(r_fin)
+    out.update({
+        "t4_bpo": r_t4.bpo,
+        "t4_pad": 100.0 * r_t4.padding_bits / r_t4.total_bits,
+        "t4_dpx": 100.0 * r_t4.duplex_fraction,
+        "t4_litw": r_t4.literal_words,
+        "t4_bundles": r_t4.bundles,
+    })
+    out.update({
+        "fin_bpo": r_fin.bpo, "fin_pad": out["pad"],
+        "fin_dpx": out["dpx"], "fin_litw": r_fin.lit_words,
+        "fin_fmt_hist": r_fin.fmt_hist,
+    })
+    return out
+
+
+def run_one(mix, p, n, seed, rates, x_mode=PRIMARY_X_MODE,
+            d_mode="optimistic"):
+    proto_ops, aug = _prep_stream(mix, p, n, seed, rates)
+    return _pack_stream(proto_ops, aug, CAT.make_formats(), mix, p,
+                        x_mode, d_mode)
 
 
 def main():
@@ -334,66 +474,102 @@ def main():
         sys.stderr.write("catalog draft invalid: %s\n" % errs)
         return 2
     p_values = [0.0, 0.25, 0.5, 0.75, 1.0]
+    forms = CAT.make_formats()
     print("v1.0 encoding redesign density validation (n=%d, seed=%d)"
           % (args.n, args.seed))
-    print("T4 baseline = V0-E2 freeze-candidate catalog (unsafe: no guard/mod/"
-          "wide carrier)")
-    print("redesign = catalog_draft.py 16 formats O/D/X/L; aux demand rates ="
-          " measured corpus: %s" % MIX_RATES)
+    print("T4 baseline = V0-E2 freeze-candidate catalog (UNSAFE / under-modeled:"
+          " no guard/mod/wide carrier)")
+    print("redesign = catalog_draft.py %d formats O/D/X/L; aux rates = synthetic"
+          " corpus proxies: %s" % (len(forms), MIX_RATES))
+    print("X modes: bp=bitpacked global; hyb=lane_split fixed byte lanes "
+          "(5b pred + 3b mod subfields); ba=PRIMARY byte_aligned (1B/field;"
+          " adc/sbc=2B).")
     for mix in PROTO.MIXES:
         rates = MIX_RATES[mix]
         print("\n--- mix: %s ---" % mix)
-        print(" p    T4_bpo  T4_pad% T4_dpx% | cat_bpo  fin_bpo  fin_pad% "
-              "fin_dpx% | aux_ops% aux_b/op x_slots/op | d_bpo(cat-T4)")
+        print(" p    T4_bpo  bp_bpo  hyb_bpo ba_bpo  ba-bp | ba_pad% "
+              "ba_dpx%opt ba_dpx%con | ba_bpo_con | auxB/op xsl/op")
         for p in p_values:
-            r = run_one(mix, p, args.n, args.seed, rates)
-            print("%4.2f  %6.2f  %6.2f  %5.1f | %7.2f  %7.2f  %7.2f  %6.1f | "
-                  "%7.1f %8.2f %9.2f | %+7.2f / %+7.2f"
-                  % (p, r["t4_bpo"], r["t4_pad"], r["t4_dpx"],
-                     r["cat_bpo"], r["fin_bpo"], r["fin_pad"], r["fin_dpx"],
-                     100.0 * r["aux_ops_frac"], r["aux_bits_per_op"],
-                     r["x_slots_per_op"],
-                     r["cat_bpo"] - r["t4_bpo"],
-                     r["fin_bpo"] - r["t4_bpo"]))
-    print("\nGuard-frequency sensitivity at p_dup=0.5 "
-          "(modifier/carry rates held at measured values):")
-    print("mix        guard%   bpo    pad%   aux_b/op  W_alt_lb_delta(b/op)")
+            proto_ops, aug = _prep_stream(mix, p, args.n, args.seed, rates)
+            rbp = _pack_stream(proto_ops, aug, forms, mix, p,
+                               "bitpacked", "optimistic")
+            rhyb = _pack_stream(proto_ops, aug, forms, mix, p,
+                                "lane_split", "optimistic")
+            rba = _pack_stream(proto_ops, aug, forms, mix, p,
+                               "byte_aligned", "optimistic")
+            rcon = _pack_stream(proto_ops, aug, forms, mix, p,
+                                "byte_aligned", "constrained")
+            print("%4.2f  %6.2f %6.2f  %6.2f  %6.2f  %+6.2f | %6.2f  %8.1f "
+                  "%9.1f | %10.2f | %7.2f %6.2f"
+                  % (p, rbp["t4_bpo"], rbp["bpo"], rhyb["bpo"], rba["bpo"],
+                     rba["bpo"] - rbp["bpo"], rba["pad"], rba["dpx"],
+                     rcon["dpx"], rcon["bpo"],
+                     rba["aux_bytes_per_op"], rba["x_slots_per_op"]))
+
+    print("\nX-field mode comparison at p_dup=0.5 "
+          "(byte_aligned - bitpacked; hybrid lane_split - bitpacked):")
+    print("mix        T4_bpo  bp_bpo  hyb_bpo ba_bpo  ba-bp  hyb-bp")
+    for mix in PROTO.MIXES:
+        proto_ops, aug = _prep_stream(mix, 0.5, args.n, args.seed,
+                                      MIX_RATES[mix])
+        rbp = _pack_stream(proto_ops, aug, forms, mix, 0.5,
+                           "bitpacked", "optimistic")
+        rhyb = _pack_stream(proto_ops, aug, forms, mix, 0.5,
+                            "lane_split", "optimistic")
+        rba = _pack_stream(proto_ops, aug, forms, mix, 0.5,
+                           "byte_aligned", "optimistic")
+        print("%-10s %6.2f  %6.2f  %6.2f  %6.2f  %+6.2f %+6.2f"
+              % (mix, rbp["t4_bpo"], rbp["bpo"], rhyb["bpo"], rba["bpo"],
+                 rba["bpo"] - rbp["bpo"], rhyb["bpo"] - rbp["bpo"]))
+
+    print("\nD-pair capture at p_dup=0.5 (byte_aligned primary):")
+    print("mix        optimistic_dpx% constrained_dpx%  opt_bpo  con_bpo  "
+          "delta_bpo")
+    for mix in PROTO.MIXES:
+        proto_ops, aug = _prep_stream(mix, 0.5, args.n, args.seed,
+                                      MIX_RATES[mix])
+        ro = _pack_stream(proto_ops, aug, forms, mix, 0.5,
+                          "byte_aligned", "optimistic")
+        rc = _pack_stream(proto_ops, aug, forms, mix, 0.5,
+                          "byte_aligned", "constrained")
+        print("%-10s %14.1f %16.1f  %7.2f  %7.2f  %+8.2f"
+              % (mix, ro["dpx"], rc["dpx"], ro["bpo"], rc["bpo"],
+                 rc["bpo"] - ro["bpo"]))
+
+    print("\nGuard-frequency sensitivity at p_dup=0.5 (byte_aligned, "
+          "optimistic D; modifier/carry at measured synthetic rates):")
+    print("mix        guard%   bpo    pad%  auxB/op  W_alt_lb_delta(b/op)")
     sweep = [float(x) for x in args.guard_sweep.split(",") if x.strip()]
     for mix in PROTO.MIXES:
         base_rates = dict(MIX_RATES[mix])
         for gv in sweep:
             rr = dict(base_rates)
             rr["guard"] = gv
-            r = run_one(mix, 0.5, args.n, args.seed, rr)
-            # W alternative lower bound: each aux-bearing op would need a
-            # 64-bit wide syllable (2 payload slots) instead of sharing X.
-            # Extra vs redesign X: 32*aux_ops - 32*x_slots_used, per op.
-            w_delta = (32.0 * r["aux_ops_frac"] * r_ops_count(args, mix)
-                       - 32.0 * r["x_slots_used"]) / r_ops_count(args, mix)
-            print("%-10s %5.1f%%  %6.2f %5.1f %9.2f  %+8.2f"
-                  % (mix, 100.0 * gv, r["fin_bpo"], r["fin_pad"],
-                     r["aux_bits_per_op"], w_delta))
-        # measured corpus rate row for this mix
-        r = run_one(mix, 0.5, args.n, args.seed, base_rates)
-        w_delta = (32.0 * r["aux_ops_frac"] * r_ops_count(args, mix)
-                   - 32.0 * r["x_slots_used"]) / r_ops_count(args, mix)
-        print("%-10s %5.1f%%  %6.2f %5.1f %9.2f  %+8.2f  <- measured"
-              % (mix, 100.0 * base_rates["guard"], r["fin_bpo"],
-                 r["fin_pad"], r["aux_bits_per_op"], w_delta))
-    print("\nMechanism delta decomposition (p_dup=0.5):")
+            proto_ops, aug = _prep_stream(mix, 0.5, args.n, args.seed, rr)
+            r = _pack_stream(proto_ops, aug, forms, mix, 0.5,
+                             "byte_aligned", "optimistic")
+            w_delta = (32.0 * r["aux_ops_frac"] * args.n
+                       - 32.0 * r["x_slots_used"]) / args.n
+            print("%-10s %5.1f%%  %6.2f %5.1f %8.2f  %+8.2f"
+                  % (mix, 100.0 * gv, r["bpo"], r["pad"],
+                     r["aux_bytes_per_op"], w_delta))
+        proto_ops, aug = _prep_stream(mix, 0.5, args.n, args.seed, base_rates)
+        r = _pack_stream(proto_ops, aug, forms, mix, 0.5,
+                         "byte_aligned", "optimistic")
+        w_delta = (32.0 * r["aux_ops_frac"] * args.n
+                   - 32.0 * r["x_slots_used"]) / args.n
+        print("%-10s %5.1f%%  %6.2f %5.1f %8.2f  %+8.2f  <- measured synthetic"
+              % (mix, 100.0 * base_rates["guard"], r["bpo"], r["pad"],
+                 r["aux_bytes_per_op"], w_delta))
+
+    print("\nTotal cost vs under-modeled T4 baseline (p_dup=0.5, byte_aligned;"
+          " T4 cannot represent guard/mod/wide semantics):")
     for mix in PROTO.MIXES:
-        r = run_one(mix, 0.5, args.n, args.seed, MIX_RATES[mix])
-        print("  %-10s catalog-fix delta=%+6.2f b/op; aux/guard/mod delta="
-              "%+6.2f b/op; T4->redesign total=%+6.2f b/op"
-              % (mix, r["cat_bpo"] - r["t4_bpo"],
-                 r["fin_bpo"] - r["cat_bpo"],
-                 r["fin_bpo"] - r["t4_bpo"]))
+        r = run_one(mix, 0.5, args.n, args.seed, MIX_RATES[mix],
+                    "byte_aligned", "optimistic")
+        print("  %-10s T4=%.2f redesign=%.2f total=%+.2f b/op"
+              % (mix, r["t4_bpo"], r["bpo"], r["bpo"] - r["t4_bpo"]))
     return 0
-
-
-def r_ops_count(args, mix):
-    # n ops encoded = n (prefix packer never drops ops)
-    return args.n
 
 
 if __name__ == "__main__":
