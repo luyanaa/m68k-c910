@@ -9,6 +9,6 @@
   "mutation": "label_duplicate",
   "provider": null,
   "seed": 1932434286,
-  "spec_hash": "baa6d69712b6364e844805b976b8be5ba1328b8d188b16a9dd8de0170f35854d",
-  "spec_version": "nwisa-v0.4.1-semantic-freeze"
+  "spec_hash": "35a932923f29d52673f1f8e70a8370df82fb330f598a7e2d859d72d52c7ecdc2",
+  "spec_version": "nwisa-v0.4.3-semantic-freeze"
 }

@@ -20,7 +20,7 @@ from __future__ import annotations
 # ---------------------------------------------------------------------------
 # Frozen version / architecture-wide constants (§14, §15, §12)
 # ---------------------------------------------------------------------------
-SPEC_VERSION = "nwisa-v0.4.1-semantic-freeze"
+SPEC_VERSION = "nwisa-v0.4.3-semantic-freeze"
 SPEC_DOC = "doc/arch/nwisa.md"
 DESIGN_DOC = "doc/arch/nwisa/toolchain-design.md"
 
