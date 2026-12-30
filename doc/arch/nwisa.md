@@ -1,6 +1,11 @@
-# NWISA — 原生数据流 VLIW 架构设计文档 v0.4.1【语义冻结】
+# NWISA — 原生数据流 VLIW 架构设计文档 v0.4.2【语义冻结】
 
-> 状态：**✅ v0.4.1 语义冻结（2026-12-30）**。冻结路径：v0.3（A 类冻结）
+> 状态：**✅ v0.4.2 语义冻结（2026-12-30）**。v0.4.2 = v0.4.1 + erratum
+> R-3（oracle 编码评审第二轮裁决，2026-12-30）：§16.4 后缀行 `.so` 组合
+> 范围精确化——`.so` 仅限普通 load/store（v0.4.1 行文"可与 load/store/
+> AMO 组合"与原子行仅许 `.aq/.rl` 存在矛盾，erratum 取限制性解释：
+> `.so` 是设备访存通道，与一致性内存原子操作语义域不相交）。
+> 冻结路径：v0.3（A 类冻结）
 > → v0.3.1（SG 反馈）→ v0.3.2/0.3.3（R3/R4/R5）→ oracle 评审
 > FREEZE-WITH-AMENDMENTS → v0.4（R6/R7/R8 + 全 blocking 修订）→
 > oracle 复核 → v0.4.1（B-1..B-5/M-1..M-4/m-1..m-11）→ oracle 终验
@@ -809,15 +814,16 @@ RISC-V 惯例结果值）：
 | `st.b` / `st.h` / `st.w` / `st.d` | store（`st.<sz> rt, [addr]`——rt 为数据，操作数序 store 数据在前） |
 | `ldx.<sz>[u]` / `stx.<sz>` | 索引形变体（T-Head lrb 族先例；**无缩放**——缩放由显式移位表达） |
 | `.be` 后缀 | 数据字节序按 BE（§11.3）；可与上表任意 load/store 组合 |
-| `.aq` / `.rl` / `.so` 后缀 | 排序注释（§11.1）；可与 load/store/AMO 组合 |
+| `.aq` / `.rl` / `.so` 后缀 | 排序注释（§11.1）。**组合范围（v0.4.2 erratum R-3 精确化）**：`.aq`/`.rl` 可与 load/store/LR/SC/AMO 组合（原子行下详）；**`.so` 仅可与普通 load/store 组合**——`.so` 修饰原子操作 = 格式级非法。理由：`.so` 是设备访存强序通道，原子操作面向一致性内存同步，二者语义域不相交；强序设备访存不需要原子 RMW（MMIO 读改写由驱动经普通访存+fence 编排） |
 
 **原子**（§11.2 冻结，R8；语法形式 v0.4.1 冻结）：`lr.<sz> rd, [ra]`；
 `sc.<sz> rd, rt, [ra]`；`amo<op>.<sz> rd, rt, [ra]`（`op ∈ {swap, add,
 and, or, xor, min, max, minu, maxu}`，`.sz ∈ {.w, .d}`）——`ra`/`rt`
 必须寄存器（§16.3 排除项）。全部必须对齐（非对齐 = 对齐异常）；
 AMO `.w` 旧值符号扩展。**LR/SC/AMO 可带 `.aq/.rl` 后缀**（同 RVWMO
-aq/rl 位语义）；**`.be` 不适用于原子操作**（原子数据单元无字节序
-reinterpret 空间——BE 环境用 `.be` 普通访存组合或软件处理）。
+aq/rl 位语义）；**`.be` 与 `.so` 均不适用于原子操作**（`.be`：原子
+数据单元无字节序 reinterpret 空间——BE 环境用 `.be` 普通访存组合或
+软件处理；`.so`：v0.4.2 erratum R-3，见上表后缀行）。
 
 **控制流**（§16.1）：`(pq) jmp <imm>` / `(pq) jmp ra`（间接）/
 `(pq) call <imm>` / `ret`（=`jmp r31` 语义糖，ABI 寄存器终稿随 Q13）。
