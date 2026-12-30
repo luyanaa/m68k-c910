@@ -315,6 +315,24 @@ def selfcheck():
             p["macro_t"]["inst_len"], p["len_bytes"]) != (4, 1, 0, 0):
         errs.append("DLC-01 placeholder macro_t defaults mismatch")
 
+    # 6) multi-op bundle fault_slot inheritance across all piece shapes
+    # (contract §6.10): nop (0), double-imm add.d (mat+consumer = 1,1),
+    # sel.d (2), direct jmp (3).  Single-op selfcheck cases cannot catch a
+    # mapper that leaves fault_slot at its default 0 for non-zero slots.
+    m = map_bundle(_bundle([
+        _op("nop", []),
+        _op("add.d", [_reg("r1"), _imm(1000), _imm(2000)]),
+        _op("sel.d", [_reg("r4"),
+                      {"kind": "PRED", "value": "p1", "width": 1},
+                      _reg("r2"), _reg("r3")]),
+        _op("jmp", [_imm(16, 32)]),
+    ]), 32, bundle_pc=0, fmt=7)
+    if [u["fault_slot"] for u in m["uops"]] != [0, 1, 1, 2, 3]:
+        errs.append("multi-op fault_slot inheritance mismatch: %r"
+                    % ([u["fault_slot"] for u in m["uops"]],))
+    if m["n_pieces"] != 5:
+        errs.append("multi-op piece count mismatch")
+
     if errs:
         raise AssertionError("; ".join(errs))
     return True
@@ -965,6 +983,10 @@ def map_bundle(bundle_ir, bundle_len, bundle_pc=0, fmt=0, isa_meta_ref=1,
     all_pieces = []
     for fault_slot, op in enumerate(ops):
         pieces = _map_one_op(op, fault_slot, alloc)
+        # Contract §6.10: every piece of a canonical op inherits its parent
+        # fault_slot (covers all construction paths uniformly).
+        for u in pieces:
+            u["fault_slot"] = fault_slot
         all_pieces.extend(pieces)
     n = len(all_pieces)
     if n > 64:
