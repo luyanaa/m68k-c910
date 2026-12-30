@@ -397,6 +397,9 @@ ISA 切换 = 串行化操作 + 流水线/预测器/TLB/µop cache/寄存器状�
   （add/sub/and/or/xor/not/sll/srl/sra）×8 flags 态 = 68/128 有效组合；
   A/B/C ∈ r0–r7；B/C 可为 unsigned SIMM 0–7（flags 判别）；两 halves 同
   group；无 aux/literal/temp/predicate；D 是尽力密度形式，回退 O 无损。
+  **跨 O/D program-order（erratum E-5，oracle 确认）= payload slot-word
+  序**（O 槽序 → D 槽序，D 内 H0→H1；非 LE 字节地址序）；encoder 后缀
+  契约：D 选操作必须源序后缀，绝不重排。
 - **opcode 预算终稿（冻结门 e）**：113 基 + 20 guard 变体 + 44 修饰符
   变体 = **177 语义码点** + EMPTY sentinel（`0xB1`）= **178/256 已分配**，
   **空闲 78（`0xB2–0xFF`）明示预留 V/M/A 未来扩展**（v1.0 译码器视其为

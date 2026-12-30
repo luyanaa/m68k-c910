@@ -156,6 +156,25 @@ fault-slot 与 program order 为 H0 先于 H1；optional canonical mixed placeme
 real 放 H0 / sentinel 放 H1；decoder 对称接受 sentinel 在任一 half。（机读
 `D_SYLLABLE_LAYOUT`。）
 
+**E-5 跨 O/D program-order（erratum，oracle 复核确认 2026-12-30——precision
+非行为变更，zero design freedom）**：bundle 的 program order = **payload
+slot-word 序**：O 槽按槽序升序，随后 D 槽按槽序、每 D 音节 H0(bits[31:16])
+→ H1(bits[15:0])；sentinel/X/L 槽不产生操作。**措辞精确化警告**：这是
+**slot-word 序不是小端字节地址序**——因 payload word 小端，H1 的字节
+实际占据比 H0 更低的内存地址；"序"的定义域是 slot/word 不是 byte address。
+依据唯一性论证：二进制除 slot 布局外不携带任何排序信息（grp_mask 是
+slot 粒度、槽类型由格式决定），source-order 交错在冻结比特中**不可表示**，
+D-before-O 与 slot 序/目录布局矛盾——payload slot-word 序是唯一编码连贯
+语义。**encoder 后缀契约（normative）**：保持汇编文本序要求被选入 D 槽的
+操作必须是 bundle 源序的**后缀**——encoder 仅选择 O/D 切点；若某源序
+靠前的操作进 D 槽而更靠后的操作留 O 槽，将重排 program order 并腐蚀
+fault/RAW/WAR 语义（此类束必须 all-O 或 E_FORMAT_NO_FIT，绝不重排）。
+交互确认（oracle）：O 与 D 可在切点处同 group（O 成员先于 D 成员、D
+halves 同 group、无 D 音节跨 group 边界、mixed real+sentinel 槽可带 group
+边界）；同 group 内 O-write→D-read = RAW 非法、O-read→D-write = WAR 合法
+（读 group 入口快照）；CF/trap 非 D-eligible，DLC-21 不受影响；fault-slot
+跨 sentinel 紧凑编号不受 paired sentinel 半槽位置影响。
+
 **DLC-13 高位清零（E-3 显式扩展）**：所有 predicate/guard/carry 谓词 byte
 的 **bits[7:5] 必须为 0**——显式包括 **carry_cout 与 carry_cin 的 5-bit
 字段**（`AUX_FIELD_BITS` 定义 5-bit width）；modifier byte bits[7:3] 必须
