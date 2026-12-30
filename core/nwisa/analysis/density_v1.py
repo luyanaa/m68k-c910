@@ -45,10 +45,11 @@ from dataclasses import dataclass, field
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _CORE = os.path.dirname(os.path.dirname(_HERE))          # .../core
+_SPEC_DIR = os.path.join(_CORE, "nwisa", "spec")
 if _CORE not in sys.path:
     sys.path.insert(0, _CORE)
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
+if _SPEC_DIR not in sys.path:
+    sys.path.insert(0, _SPEC_DIR)
 
 import catalog_draft as CAT  # noqa: E402
 

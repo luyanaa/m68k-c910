@@ -754,7 +754,7 @@ def _o_operand_bytes(entry, mnemonic):
 
 def _opcode_table():
     """Full 256-entry per-opcode aux + operand-category table (M-4, R-1, R-2)."""
-    import opcode_budget as OB
+    import opcode_alloc as OB
     entries, used = OB.allocate_opcodes()
     by_code = {e["opcode"]: e for e in entries}
     table = []
