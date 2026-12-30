@@ -17,7 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 LOGDIR="$ROOT/ci/p2a/logs"
 mkdir -p "$LOGDIR"
 
-DEFAULT_BUILDS=(default p2parallel p2switch p2bparallel p2bswitch p2cparallel p2cswitch)
+DEFAULT_BUILDS=(default p2parallel p2switch p2bparallel p2bswitch p2cparallel p2cswitch p2dparallel p2dswitch)
 DEFAULT_CASES=(hello_world ISA_IMAC csr MMU ISA_FP ISA_AMO ISA_BARRIER ISA_THEAD cache_op \
                p2a_branch_matrix p2a_branch_compress p2a_branch_linksplit p2a_biq_fill \
                p2b_alu_matrix p2b_muldiv_storm p2b_aiq_fill p2b_cmp_forms p2b_dlb_pressure \

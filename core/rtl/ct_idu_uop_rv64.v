@@ -739,19 +739,93 @@ always @* begin
   end
   else if (fp_sel) begin
     // ======================= FP / FMA =======================
+    // Pass 2d P2DX canonical payload per INTEGRATION5 §2.2/§2.3:
+    // function_id = FP sub-namespace op identity, operand_size = FP format
+    // (B16/B32/B64), ext_func[8:0] = raw imm0/vimm/vm_bit sideband.
     if (fp_legal) begin
       v_illegal = 1'b0;
       v_op_class = `UISA_OC_FP;
-      v_fn       = 8'd0;
-      v_ext      = 16'd0;
-      v_attrs    = 12'h080; // UNSUPPORTED
-      v_opsz     = `UISA_OS_B64;
-      if (fp_fmv_fx) begin
-        case (slot_opcode[26:25])
-          2'b10:   v_opsz = `UISA_OS_B16; // fmv.h.x
-          2'b00:   v_opsz = `UISA_OS_B32; // fmv.w.x
-          2'b01:   v_opsz = `UISA_OS_B64; // fmv.d.x
-          default: v_opsz = `UISA_OS_B64;
+      v_ext      = {7'b0, slot_opcode[25], slot_opcode[19:15], slot_opcode[14:12]};
+      v_attrs    = 12'd0;
+      case (slot_opcode[26:25])
+        2'b10:   v_opsz = `UISA_OS_B16;
+        2'b00:   v_opsz = `UISA_OS_B32;
+        2'b01:   v_opsz = `UISA_OS_B64;
+        default: v_opsz = `UISA_OS_B64;
+      endcase
+      if (slot_opcode[6:0] == 7'h53) begin
+        case (slot_opcode[31:27])
+          5'b00000: v_fn = `UISA_FN_FADD;
+          5'b00001: v_fn = `UISA_FN_FSUB;
+          5'b00010: v_fn = `UISA_FN_FMUL;
+          5'b00011: v_fn = `UISA_FN_FDIV;
+          5'b01011: v_fn = `UISA_FN_FSQRT;
+          5'b00100: begin
+            case (slot_opcode[13:12])
+              2'b00: v_fn = `UISA_FN_FSGNJ;
+              2'b01: v_fn = `UISA_FN_FSGNJN;
+              2'b10: v_fn = `UISA_FN_FSGNJX;
+              default: v_fn = 8'd0;
+            endcase
+          end
+          5'b00101: begin
+            case (slot_opcode[13:12])
+              2'b00: v_fn = `UISA_FN_FMIN;
+              2'b01: v_fn = `UISA_FN_FMAX;
+              default: v_fn = 8'd0;
+            endcase
+          end
+          5'b10100: begin
+            case (slot_opcode[13:12])
+              2'b00: v_fn = `UISA_FN_FLE;
+              2'b01: v_fn = `UISA_FN_FLT;
+              2'b10: v_fn = `UISA_FN_FEQ;
+              default: v_fn = 8'd0;
+            endcase
+          end
+          5'b11100: begin
+            case (slot_opcode[13:12])
+              2'b00: v_fn = `UISA_FN_FMV_X_F;
+              2'b01: v_fn = `UISA_FN_FCLASS;
+              default: v_fn = 8'd0;
+            endcase
+          end
+          5'b11110: v_fn = `UISA_FN_FMV_F_X;
+          5'b11000: begin
+            case (slot_opcode[21:20])
+              2'b00: v_fn = `UISA_FN_FCVT_W;
+              2'b01: v_fn = `UISA_FN_FCVT_WU;
+              2'b10: v_fn = `UISA_FN_FCVT_L;
+              2'b11: v_fn = `UISA_FN_FCVT_LU;
+            endcase
+          end
+          5'b11010: begin
+            case (slot_opcode[21:20])
+              2'b00: v_fn = `UISA_FN_FCVT_F_W;
+              2'b01: v_fn = `UISA_FN_FCVT_F_WU;
+              2'b10: v_fn = `UISA_FN_FCVT_F_L;
+              2'b11: v_fn = `UISA_FN_FCVT_F_LU;
+            endcase
+          end
+          5'b01000: begin
+            case ({slot_opcode[26:25], slot_opcode[21:20]})
+              4'b00_01: v_fn = `UISA_FN_FCVT_S_D;
+              4'b01_00: v_fn = `UISA_FN_FCVT_D_S;
+              4'b00_10: v_fn = `UISA_FN_FCVT_S_H;
+              4'b10_00: v_fn = `UISA_FN_FCVT_H_S;
+              4'b01_10: v_fn = `UISA_FN_FCVT_D_H;
+              4'b10_01: v_fn = `UISA_FN_FCVT_H_D;
+              default:  v_fn = 8'd0;
+            endcase
+          end
+          default: v_fn = 8'd0;
+        endcase
+      end else begin
+        case (slot_opcode[3:2])
+          2'b00: v_fn = `UISA_FN_FMADD;
+          2'b01: v_fn = `UISA_FN_FMSUB;
+          2'b10: v_fn = `UISA_FN_FNMSUB;
+          2'b11: v_fn = `UISA_FN_FNMADD;
         endcase
       end
     end
@@ -1790,12 +1864,11 @@ always @* begin
   end
 
   // zero-value default for meaningless operand_size (adjudication 2026-12-29):
-  // BARRIER / FP / VECTOR-unsupported / SYSTEM non-CSR carry no data-operand
+  // BARRIER / VECTOR-unsupported / SYSTEM non-CSR carry no data-operand
   // width; CSR forms and branches keep machine width B64.  Canonical extension:
-  // fmv.h.x/fmv.w.x/fmv.d.x (fp_fmv_fx) are width-distinct FP moves and keep
-  // their B16/B32/B64 operand_size instead of the B8 zero default.
+  // ALL live scalar-FP rows carry their FP format operand_size (B16/B32/B64),
+  // so FP is no longer forced to the B8 zero default (Pass 2d §2.1).
   if ((v_op_class == `UISA_OC_BARRIER) ||
-      ((v_op_class == `UISA_OC_FP) && !fp_fmv_fx) ||
       (v_op_class == `UISA_OC_VECTOR) ||
       ((v_op_class == `UISA_OC_SYSTEM) &&
        (v_fn != `UISA_FN_CSR_RW) && (v_fn != `UISA_FN_CSR_RS) &&
