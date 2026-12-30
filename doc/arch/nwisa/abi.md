@@ -328,13 +328,15 @@ TLS、内核态函数调用约定（仅 syscall 边界与上下文切换契约�
 | `R_NWISA_ABS64` | 符号绝对地址（64-bit） | 64-bit literal 槽 / 数据指针 |
 | `R_NWISA_ABS32` | 符号绝对地址（32-bit，符号扩展/截断按字段语义） | 32-bit literal 槽 |
 | `R_NWISA_PCREL32` | PC 相对 32-bit 有符号字节偏移，`S + A - P`，基准 P = 当前 bundle 起始 PC | 分支目标字段 / literal 槽 |
-| `R_NWISA_PCREL26` | PC 相对 26-bit 分支距离（短分支档，位宽随 v1.0 编码冻结） | 分支偏移字段 |
+| ~~`R_NWISA_PCREL26`~~ | **退役**（E-4，v1.0 编码冻结后清理 2026-12-30）：分支目标编码冻结为 width=0 32-bit literal（§16.1-6/DLC-23），±2GB 全程由 PCREL32 承载，26-bit 短分支档无编码载体 | — |
 
-- **分支偏移语义**【spec §16.1-6 冻结方向】：PC 相对**有符号字节偏移**，基准 =
-  **本 bundle 起始 PC**，范围 ±2GB 档（最终宽度/范围随 v1.0 编码冻结）。
+- **分支偏移语义**【spec §16.1-6 + v1.0 编码冻结 DLC-23 落章】：PC 相对**有符号
+  字节偏移**，基准 = **本 bundle 起始 PC**；宽度冻结为 **32-bit literal（width=0）**
+  ——范围 ±2GB，由 `R_NWISA_PCREL32` 唯一承载；width=1 64-bit literal 分支目标 =
+  格式级非法。
 - 遗留工具链草稿中的 `R_NWISA_LIT`（literal 槽内容重定位）与可选
   `R_NWISA_ADDR_HI/LO`（拆分地址物化）【toolchain-design §1.4】可在编码冻结后
-  并入实现清单；§7.2 的冻结最小集为 ABS64/ABS32/PCREL32/PCREL26。
+  并入实现清单；§7.2 的冻结最小集为 ABS64/ABS32/PCREL32（PCREL26 已退役）。
 - **链接稳定性**：未解析符号走**固定宽度字段或 literal 槽**；初期禁用链接期
   松弛（linker relaxation），格式选择在汇编期确定【toolchain-design §1.6】；
   `li` 的 64-bit 立即数由汇编器用 literal 槽 + 上述重定位消解。
@@ -457,7 +459,7 @@ TLS、内核态函数调用约定（仅 syscall 边界与上下文切换契约�
 .end
 ```
 
-- 汇编器负责重定位生成（ABS64/ABS32/PCREL32/PCREL26）与 bundle 入口对齐的
+- 汇编器负责重定位生成（ABS64/ABS32/PCREL32）与 bundle 入口对齐的
   section alignment 记录（§7）。
 
 ---
@@ -501,17 +503,18 @@ TLS、内核态函数调用约定（仅 syscall 边界与上下文切换契约�
 | PR callee-saved 子集 | v1 全易失【Q13-3】 | 若未来出现 PR↔GPR 搬运操作或 pair 级 spill/reload hook，可重估子集 |
 | `va_list` 精确布局 | 仅给 register save area 约定【推荐 §4.1】 | libc/编译器共同冻结字段布局 |
 | 动态链接 / PIE / TLS | 不在 v1 最小集 | 引入 GOT/PLT/TLS 重定位与地址模型（PCREL32 可支撑 PIC） |
-| `R_NWISA_PCREL26` 与 ±2GB 范围 | 见下"spec 张力" | v1.0 编码冻结时定夺分支字段宽度/范围 |
+| ~~`R_NWISA_PCREL26` 与 ±2GB 范围~~ | **已消解**（v1.0 编码冻结 DLC-23：分支 width=0 32-bit only） | — |
 | syscall `r7` 角色 / 内核 clobber 精确集合 | 本文档 §6.2 给建议 | 内核实现冻结时确认（当前 r7 在 syscall 无角色，属易失） |
 | 非对齐/大端 ABI | 无 BE 数据模型；`.be` 是访存原语 | 若未来进程级 BE，另行定义 |
 
 ### 记录的 spec 张力（不静默消解）
 
-1. **`PCREL26` vs ±2GB 分支范围**：spec §7.2 最小重定位集写"PC 相对 32/26
-   （branch 距离）"，而 §16.1-6 冻结方向为分支偏移范围 **±2GB 档**（32-bit 有
-   符号字节偏移或 literal 字段）。26-bit 有符号偏移仅 ±32MB，与 ±2GB 不一致。
-   本文档把 `PCREL32` 作为 ±2GB 语义的主类型、`PCREL26` 记为短分支档占位，
-   **建议 v1.0 编码冻结时统一**；不单方面消解。
+1. ~~**`PCREL26` vs ±2GB 分支范围**~~：**已消解（v1.0 编码冻结，2026-12-30）**——
+   分支目标宽度冻结为 width=0 32-bit literal（DLC-23），±2GB 由 PCREL32 唯一
+   承载，PCREL26 退役（见 §7 表格与开放项表注销行）。
+   原张力存档：spec §7.2 最小重定位集曾写"PC 相对 32/26（branch 距离）"，
+   与 §16.1-6 ±2GB 冻结方向不一致（26-bit 仅 ±32MB）——v1.0 编码冻结以
+   width=0-only 裁决后此张力不复存在。
 2. **r8 双重角色**（第 8 参数寄存器 vs syscall 号，§3.1/§6）：由指令区分，语义
    不矛盾；但意味着 syscall 最多 6 参数（r1–r6）且 r8 在 syscall 中不是参数。
    已显式记录，无静默消解。
