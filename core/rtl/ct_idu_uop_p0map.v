@@ -345,7 +345,7 @@ always @* begin
     imm_r    = immf[11:6];
     tviol_r  = 1'b0;
   end
-  else if (oc == `UISA_OC_FP && opsz == `UISA_OS_B16) begin
+  else if (oc == `UISA_OC_FP && fn == `UISA_FN_FMV_F_X && opsz == `UISA_OS_B16) begin
     // fmv.h.x; pipe0_decd.v:622-626
     eu_sel_r = 4'b0001;
     func_r   = 5'b10000;
@@ -354,7 +354,7 @@ always @* begin
     imm_r    = 6'd0;
     tviol_r  = 1'b0;
   end
-  else if (oc == `UISA_OC_FP && opsz == `UISA_OS_B32) begin
+  else if (oc == `UISA_OC_FP && fn == `UISA_FN_FMV_F_X && opsz == `UISA_OS_B32) begin
     // fmv.w.x; pipe0_decd.v:627-631
     eu_sel_r = 4'b0001;
     func_r   = 5'b00001;
@@ -363,7 +363,7 @@ always @* begin
     imm_r    = 6'd0;
     tviol_r  = 1'b0;
   end
-  else if (oc == `UISA_OC_FP && opsz == `UISA_OS_B64) begin
+  else if (oc == `UISA_OC_FP && fn == `UISA_FN_FMV_F_X && opsz == `UISA_OS_B64) begin
     // fmv.d.x; pipe0_decd.v:632-636
     eu_sel_r = 4'b0001;
     func_r   = 5'b00010;

@@ -264,14 +264,17 @@ def shared_rules(pipe):
                   comment="extu; pipe0_decd.v:697-701"))
 
     # ---- FP: only width-distinct fmv.h/w/d.x are pipe0/1 reachable ----
+    # Pass 2d consumer coordination (INTEGRATION5 §2.6): operand_size now
+    # carries the format for ALL live FP rows, so the fmv branch must be
+    # gated on fn==FMV_F_X to avoid misclassifying non-fmv FP rows.
     oc_fp = "`UISA_OC_FP"
-    R.append(Rule("oc == %s && opsz == `UISA_OS_B16" % (oc_fp),
+    R.append(Rule("oc == %s && fn == %s && opsz == `UISA_OS_B16" % (oc_fp, fn("FMV_F_X")),
                   "EU_ALU", "5'b10000", "21'h0", "64'b0",
                   comment="fmv.h.x; pipe0_decd.v:622-626"))
-    R.append(Rule("oc == %s && opsz == `UISA_OS_B32" % (oc_fp),
+    R.append(Rule("oc == %s && fn == %s && opsz == `UISA_OS_B32" % (oc_fp, fn("FMV_F_X")),
                   "EU_ALU", "5'b00001", "21'h0", "64'b0",
                   comment="fmv.w.x; pipe0_decd.v:627-631"))
-    R.append(Rule("oc == %s && opsz == `UISA_OS_B64" % (oc_fp),
+    R.append(Rule("oc == %s && fn == %s && opsz == `UISA_OS_B64" % (oc_fp, fn("FMV_F_X")),
                   "EU_ALU", "5'b00010", "21'h0", "64'b0",
                   comment="fmv.d.x; pipe0_decd.v:632-636"))
 
