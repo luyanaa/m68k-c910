@@ -44,6 +44,24 @@
 #     BARRIER/SFENCE; cache/sync BARRIER ext_func[10:0] = opcode[25:15] stays
 #     unchanged (pipe4 inst_size/inst_mode derived from that table, NOT
 #     operand_size).
+#
+# Pass 2d canonical-extension lane 2d-A (2026-12-30): P2DX is an ENCODING
+# RULES layer over the frozen 84-bit P2BX field layout (no new width, no new
+# PIPE2D_* layout macro, no logical_uop/ext_func widening). Live scalar-FP
+# only (vector decode is hard-tied off in this RTL; dead vector space is
+# registered via type_viol + safe-zero policy in INTEGRATION5-CONTRACT.md):
+#   * FP function_id sub-namespace (op_class=FP): 34 semantic ops in
+#     FN 0x58..0x6F + 0x71..0x7A (collision-free with all other FN values;
+#     assignment is ISA-semantic, NOT T-Head func/eu_sel constants). Adding
+#     entries changes uisa_defs.v UISA_FN_* macros only.
+#   * operand_size: FP format, H=B16 / S=B32 / D=B64 derived from
+#     opcode[26:25] (10->B16, 00->B32, 01->B64); result_mode=NONE everywhere.
+#   * ext_func raw sideband domain (FP): [2:0]=imm0 (raw opcode[14:12]),
+#     [7:3]=vimm (raw opcode[19:15]), [8]=vm_bit (raw opcode[25]),
+#     [15:9]=0 reserved.
+#   * attributes: all zero on live FP rows (UNSUPPORTED bit cleared).
+#   * imm/imm_kind/pc_src are 0/NONE/0 on all FP rows.
+# See core/rtl/INTEGRATION5-CONTRACT.md §2 and core/generator/uisa_fp_adapter.py.
 
 # ---------------------------------------------------------------------------
 # reg_class[3:0]
@@ -157,10 +175,61 @@ FN = {
     "VSETVL":   0xE2,  # vsetvl   (OP-V funct3=111, op[31:25]=1000000)
     "VMV_V_X":  0xE3,  # vmv.v.x  (OP-V funct3=100, op[31:25]=0101111)
     "VMV_S_X":  0xE4,  # vmv.s.x  (OP-V funct3=110, op[31:25]=0011011)
+    # FP (0x58-0x6F, 0x71-0x7A) — Pass 2d ISA-neutral scalar-FP sub-namespace.
+    # Values are collision-free with all other FN entries and are semantic
+    # identities, NOT T-Head decoder func/eu_sel constants (per INTEGRATION5
+    # §2/Q3). Format lives in operand_size (B16/B32/B64); raw imm0/vimm/vm
+    # live in ext_func[8:0]. fcvt variants are distinct semantic identities.
+    "FADD":      0x58, "FSUB":      0x59, "FMUL":  0x5A, "FDIV":  0x5B,
+    "FSQRT":     0x5C, "FSGNJ":     0x5D, "FSGNJN": 0x5E, "FSGNJX": 0x5F,
+    "FMIN":      0x60, "FMAX":      0x61,
+    "FEQ":       0x62, "FLT":       0x63, "FLE":    0x64,
+    "FMV_X_F":   0x65,  # fmv.x.h/w/d (FP -> int; legacy mfvr sideband)
+    "FMV_F_X":   0x66,  # fmv.h/w/d.x (int -> FP)
+    "FCLASS":    0x67,
+    "FMADD":     0x68, "FMSUB":     0x69, "FNMSUB": 0x6A, "FNMADD": 0x6B,
+    "FCVT_W":    0x6C,  # fcvt.w.{h,s,d}   FP -> signed 32
+    "FCVT_WU":   0x6D,  # fcvt.wu.{h,s,d}  FP -> unsigned 32
+    "FCVT_L":    0x6E,  # fcvt.l.{h,s,d}   FP -> signed 64
+    "FCVT_LU":   0x6F,  # fcvt.lu.{h,s,d}  FP -> unsigned 64
+    "FCVT_F_W":  0x71,  # fcvt.{h,s,d}.w   signed 32 -> FP
+    "FCVT_F_WU": 0x72,  # fcvt.{h,s,d}.wu  unsigned 32 -> FP
+    "FCVT_F_L":  0x73,  # fcvt.{h,s,d}.l   signed 64 -> FP
+    "FCVT_F_LU": 0x74,  # fcvt.{h,s,d}.lu  unsigned 64 -> FP
+    "FCVT_S_D":  0x75,  # fcvt.s.d (single <- double)
+    "FCVT_D_S":  0x76,  # fcvt.d.s (double <- single)
+    "FCVT_S_H":  0x77,  # fcvt.s.h (single <- half)
+    "FCVT_H_S":  0x78,  # fcvt.h.s (half <- single)
+    "FCVT_D_H":  0x79,  # fcvt.d.h (double <- half)
+    "FCVT_H_D":  0x7A,  # fcvt.h.d (half <- double)
     # ILLEGAL
     "ILLEGAL_OP": 0xFF,
 }
 FUNCTION_ID_W = 8
+
+# ---------------------------------------------------------------------------
+# Pass 2d P2DX FP encoding rules (machine-readable; layout unchanged P2BX 84)
+# ---------------------------------------------------------------------------
+# FP ext_func[15:0] raw sideband domain (INTEGRATION5 §2/Q3/Q7):
+#   [2:0]  imm0   raw opcode[14:12] (funct3/rm / fcvt rs2 low bits alias)
+#   [7:3]  vimm   raw opcode[19:15] (rs1 field; split-rewritten vimm included)
+#   [8]    vm_bit raw opcode[25]    (legacy RF vm_bit sideband)
+#   [15:9] 0 reserved
+FP_EXT_FUNC_BITS = {
+    "IMM0_LSB":   0,
+    "IMM0_WIDTH": 3,
+    "VIMM_LSB":   3,
+    "VIMM_WIDTH": 5,
+    "VM_BIT":     8,
+    "RESERVED_LSB": 9,
+    "RESERVED_WIDTH": 7,
+}
+FP_EXT_FUNC_RAW_WIDTH = 9
+
+# opcode[26:25] (fmt) -> operand_size name. 11 (Q) is not live/rejected.
+FP_FMT_TO_OPERAND_SIZE = {"10": "B16", "00": "B32", "01": "B64"}
+# operand_size name -> legacy decoder scalar_size[2:0] one-hot [half, single, double]
+FP_OPERAND_SIZE_TO_SCALAR_SIZE = {"B16": 0b100, "B32": 0b010, "B64": 0b001}
 
 # condition codes for BRCC (attributes[3:0]); also usable by SEL_CMOV later
 COND = {

@@ -41,6 +41,17 @@ except ImportError:  # allow running from another cwd
         OPERAND_SIZE, RESULT_MODE, IMM_KIND, LUOP_LAYOUT, ATTR_BITS,
     )
 
+# Pass 2d (lane 2d-A) canonical scalar-FP table, additive groundwork:
+# row encoder lives in uisa_fp_adapter.py (single source for adapter/golden).
+# The Pass-1 _make_fp stub is intentionally left behavior-identical here; the
+# post-freeze 2d golden switchover consumes fp_golden_canonical_row().
+try:
+    from uisa_fp_adapter import fp_golden_canonical as fp_golden_canonical_row
+except ImportError:  # allow running from another cwd
+    import os as _os
+    sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+    from uisa_fp_adapter import fp_golden_canonical as fp_golden_canonical_row
+
 # ---------------------------------------------------------------------------
 # Local named constants (adjudicated in doc/arch/pass1-adjudication.md)
 # ---------------------------------------------------------------------------
