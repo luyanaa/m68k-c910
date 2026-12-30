@@ -1,0 +1,12 @@
+{
+  "reason": "CAPACITY",
+  "violations": [
+    "CAPACITY:payload_slot_budget"
+  ],
+  "cliffs": [
+    "CLIFF-1",
+    "CLIFF-3"
+  ],
+  "description": "13 non-D ops + 2 X + 1 L = 16 slots > 15 (s05 shape)",
+  "expected_code": "E_FORMAT_NO_FIT"
+}

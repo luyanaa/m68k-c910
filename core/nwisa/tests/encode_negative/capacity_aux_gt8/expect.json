@@ -1,0 +1,10 @@
+{
+  "reason": "CAPACITY",
+  "violations": [
+    "CAPACITY:max_aux_bytes_per_bundle",
+    "CAPACITY:max_x_syllables"
+  ],
+  "cliffs": [],
+  "description": "9 guarded ALU => 9 aux bytes > 8 (3 X slots > 2)",
+  "expected_code": "E_FORMAT_NO_FIT"
+}

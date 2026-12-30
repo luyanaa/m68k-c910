@@ -1,0 +1,15 @@
+.bundle
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    add.d r1, r0, 1000
+.end

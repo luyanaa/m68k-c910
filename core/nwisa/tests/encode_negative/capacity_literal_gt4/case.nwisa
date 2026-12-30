@@ -1,0 +1,7 @@
+.bundle
+    add.d r1, r0, 1000
+    add.d r2, r0, 2000
+    add.d r3, r0, 3000
+    add.d r4, r0, 4000
+    add.d r5, r0, 5000
+.end

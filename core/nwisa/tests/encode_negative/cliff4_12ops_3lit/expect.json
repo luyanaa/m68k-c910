@@ -1,0 +1,10 @@
+{
+  "reason": "NO_CATALOG_FORMAT",
+  "violations": [],
+  "cliffs": [
+    "CLIFF-4",
+    "CLIFF-6"
+  ],
+  "description": "12 ops + 3 literal words (15 slots, capacity-valid; needs max_ops>=12 & nL>=3)",
+  "expected_code": "E_FORMAT_NO_FIT"
+}

@@ -1,0 +1,5 @@
+.bundle
+    add.d r1, r0, 0x123456789
+    add.d r2, r0, 0x23456789a
+    add.d r3, r0, 0x3456789ab
+.end

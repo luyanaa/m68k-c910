@@ -1,0 +1,9 @@
+{
+  "reason": "NO_CATALOG_FORMAT",
+  "violations": [],
+  "cliffs": [
+    "CLIFF-2"
+  ],
+  "description": "aux_bytes 5 > 4 and 3 literal words (needs nX>=2 & nL>=3)",
+  "expected_code": "E_FORMAT_NO_FIT"
+}

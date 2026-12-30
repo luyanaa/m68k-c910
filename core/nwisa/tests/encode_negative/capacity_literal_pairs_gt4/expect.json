@@ -1,0 +1,9 @@
+{
+  "reason": "CAPACITY",
+  "violations": [
+    "CAPACITY:max_literal_slots_effective_v1"
+  ],
+  "cliffs": [],
+  "description": "3 64-bit literal pairs = 6 literal words > effective 4",
+  "expected_code": "E_FORMAT_NO_FIT"
+}

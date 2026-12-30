@@ -1,0 +1,10 @@
+{
+  "reason": "CAPACITY",
+  "violations": [
+    "CAPACITY:max_ops_per_bundle",
+    "CAPACITY:max_ops_per_group"
+  ],
+  "cliffs": [],
+  "description": "14 ops > max_ops_per_bundle/group 13",
+  "expected_code": "E_FORMAT_NO_FIT"
+}
