@@ -1,8 +1,10 @@
 # NWISA 工具链设计 —— 汇编器 / ISA 语义参照模拟器 / 测试向量策略
 
-> 状态：v0.1 草案，2026-12-30。Lane V0-T（Pass VLIW-0）设计交付物。
-> 输入：`doc/arch/nwisa.md` v0.2（A 类冻结语义 + §3.2 语法示例）、
-> `doc/arch/pass-vliw0-plan.md`（裁决 R2、A/B/C 分级）、
+> 状态：**v0.2（同步 nwisa.md v0.4.1 语义冻结），2026-12-30**。
+> Lane V0-T 设计交付物 + T-SYNC 同步修订。
+> 输入：`doc/arch/nwisa.md` **v0.4.1【语义冻结】**（§1–§16 规范——
+> 本文档全部"候选/待冻结"标记已按冻结条文关闭，见 §6 SG 关闭表）、
+> `doc/arch/pass-vliw0-plan.md`（裁决 R1–R8、R5′）、
 > `doc/arch/uop-spec.md` v0.2（µISA 边界）、
 > `doc/arch/research/epic-lessons.md`（设计规则 10/12）、
 > `core/generator/uisa_spec.py`（机读事实源纪律）、
@@ -10,14 +12,19 @@
 >
 > 本文档是**设计**，不是实现；不新增代码文件。文中的建议路径
 > （`core/nwisa/…`、`smart_run/tests/cases/NWISA/…`）均标记为"建议"，
-> 具体落地在后续实现 lane 决定。
+> 具体落地在实现 lane 决定。
+>
+> **事实源等级（v0.2 明确）**：语义以 **nwisa.md v0.4.1 §16.4 规范性
+> 操作语义表**为唯一权威；本文档 §1.2 操作表是其工具链镜像（机读表
+> `nwisa_spec` 必须与 §16.4 对齐生成，冲突以 spec 为准）。
 >
 > **范围约束（冻结）**：v1 工具链只覆盖 **Base + P + 基本 D**。F/V/M/S/A/H
 > 不在 v1 工具链范围内，但本文档的全部接口（操作表、操作数类别、临时窗口、
 > 跟踪格式、格式目录接口）按"扩展可增补"设计，不写死 v1 子集。
-> **编码未冻结（B1/B2/B3）**：汇编器后端编码器、对象格式与测试向量二进制
-> 语料全部以**格式目录接口**参数化；前端语法、约束检查器、模拟器执行语义
-> 只依赖已冻结语义面，可在编码冻结前完成后端之外的全部工具链。
+> **编码未冻结（v1.0 冻结门 §8 Q1 a–g 悬置中）**：汇编器后端编码器、对象
+> 格式与测试向量二进制语料全部以**格式目录接口**参数化；前端语法、约束
+> 检查器、模拟器执行语义只依赖已冻结语义面（v0.4.1），可在编码冻结前
+> 完成后端之外的全部工具链。
 
 ---
 
@@ -89,20 +96,29 @@
 | group 边界 | 独立 token `;;`（可独占一行或跟在操作后） | 等价于 nwisa.md 的 stop/group 边界；跨行 group 合法（空白不敏感） |
 | 每行操作数 | 一行一个操作（推荐）；生成器输出保持一行一操作 | 语法上允许多个操作同行（空白分隔），但格式目录可能限制排版，交给编码器 |
 | 标签 | `name:` 位于 `.bundle` 之外的顶层 | 标签指向 **bundle 入口**（规则 5：禁止跳入块中间） |
-| 寄存器 | `r0`…`r63`；谓词 `p0`…`p31`；局部临时 `@0`…`@(W-1)` | W=每 bundle 临时窗口上限（参数化，候选 8/16，见 §6 SG-05） |
+| 寄存器 | `r0`…`r63`（r0 恒零）；谓词 `p0`…`p31`（p0 恒真）；局部临时 `@0`…`@15` | W=16 已冻结（v0.4.1 §14） |
 | 立即数 | 十进制/`0x` 十六进制/标签（重定位） | 立即数宽度限制由格式目录能力接口在检查期查询 |
 | 指示符 | `.bundle`/`.end`/`.text`/`.globl`/`.align`/`.isa`/`.byte` 等 | `.isa base,p,d` 声明启用扩展（v1 字母表 `base/p/d`；未声明扩展的操作被检查器拒绝） |
 | 大小后缀 | `.b`=8 / `.h`=16 / `.w`=32 / `.d`=64 | 与 §3.2 一致的 `<op>.<size>` 形态；纯寄存器操作缺省 `.d`（使 `cmp.lt` 等写法合法） |
 
-#### 1.1.2 谓词语法（P 扩展）
+#### 1.1.2 谓词语法（P 扩展；v0.4.1 冻结语义同步）
 
-- **guard 前缀**：`(pN) op ...` 表示该操作仅在谓词 `pN` 为真时生效；
-  `(!pN)` 为语法糖（语义等价于 `p.not` 后 guard，汇编器可规范化）。
+- **guard 前缀**：`(pN) op ...` 表示该操作仅在谓词 `pN` 为真时生效。
   guard 是"选择性谓词化"（规则 10）的显式表达，**不是默认执行模式**。
-- 谓词寄存器作为显式操作数：`cmp.lt.d p3, r1, r2` 写谓词；
-  `p.and p3, p1, p2` 等谓词逻辑。
-- 谓词假时语义（不写、不访存、不触发异常）为**候选规则**，需 V0-S 冻结
-  （§6 SG-08）。
+  **互补谓词由 cmp 对立对写天然提供**（`cmp` 写 pd/pd+1 互补对）——
+  汇编器可提供 `(!pN)` 纯语法糖 = guard 用对偶成员 `p(N^1)`（无需
+  `pnot` 物化）；糖的有效性取决于程序确实经 cmp 对写生产了该对
+  （谓词逻辑单目标写不提供互补保证）——检查器不做此数据流证明，
+  属程序员/编译器责任。
+- **守卫合法性（R6/v0.4.1 冻结）**：数据写回谓词化仅限白名单
+  （整数 ALU add/sub/and/or/xor/not/sll/srl/sra + move）；控制流守卫
+  `(pq) jmp/call` 是独立机制（假 = 不转移/不写链接寄存器）。
+  guard 谓词依赖规则按 program-order 精确判定（§1.3.2 检查器）。
+- 谓词寄存器作为显式操作数：`cmp.lt.d p2, r1, r2` 写**对立对**
+  （pd 偶编号 p2–p30；写 p0/奇编号 = 格式级非法，汇编器静态拒绝——
+  冻结规则）；谓词逻辑 `pand/por/pxor/pnot/pmov` 单目标。
+- 谓词假时语义**已冻结**：不写回、无异常、无副作用（v0.4.1 §12.1）；
+  静态合法性判定中守卫写**仍计架构写**（依赖检查不豁免）。
 
 #### 1.1.3 `@n` 局部引用语法
 
@@ -113,62 +129,89 @@
   之后的 bundle 若引用未重定义（或借用上一 bundle 的 `@n`）被检查器拒绝。
 - `@n` 只是数据依赖边的命名，**不是架构寄存器**：不进架构状态、不进异常
   保存上下文、不参与调用 ABI。
-- 临时候选语义（**待 V0-S 冻结**，见 §6 SG-05）：每 bundle 单次定义
-  （SSA 式）、program order 先定义后使用、数量 ≤ W、仅 64-bit 整数数据。
-  检查器按可配置规则表执行，规则表项与 spec 表同源。
+- 临时语义**已冻结（v0.4.1 §14/§3.2，关闭 SG-05）**：**W=16**（`@0`–`@15`），
+  bundle 内 **write-once**（单定义）、program order 先定义后使用、
+  仅 64-bit 整数数据、谓词不可为 `@n`。`;;` 边界可跨读不可重写。
+  检查器按规则表执行，规则表项与 spec 表同源。
 
 #### 1.1.4 资源类 / D 扩展注解（可选）
 
 - 操作尾可选注解 `{rc=N}`（resource class hint）。按规则 2，
   **硬件可忽略**，汇编器/检查器**不得**依据它做合法性或路由判断，
   仅原样记录进编码器/元数据（若格式目录定义 hint 字段）。
-- 基本 D 扩展的完整操作/注解集合待 V0-S 冻结（§6 SG-12）；语法槽位先预留。
+- 基本 D 的 `@n`+`{rc=N}` 已冻结（§14）；其余 D 操作待后续扩展定义（§6 SG-12 参数化）；语法槽位先预留。
 
-#### 1.1.5 地址操作数
+#### 1.1.5 地址操作数（v0.4.1 冻结语义同步，关闭 SG-09）
 
-- 访存语法：`ld.<size> dst, [rBase + imm]`、`st.<size> src, [rBase + imm]`；
-  索引形式 `[rBase + rIndex]` 作为可选形式列入操作表（语义/编码待冻结）。
-- 大小变体：`ld.b/bu/h/hu/w/wu/d`（`u` = 零扩展）、`st.b/h/w/d`。
-- 显式大端访问的语法（如 `.be` 限定符）待内存模型冻结（§6 SG-09）。
+- 访存语法：`ld.<size> dst, [rBase + imm12]`、`st.<size> src, [rBase + imm12]`；
+  索引形 `[rBase + rIndex]` 入 Base（`ldx/stx` 变体助记符——**无缩放**，
+  T-Head lrb 族先例，缩放由显式移位表达）。基址/索引必须寄存器。
+- 大小变体：`ld.b/bu/h/hu/w/wu/d`（`u` = 零扩展）、`st.b/h/w/d`；
+  地址更新访存不做 v1。
+- **后缀修饰符**（v0.4.1 冻结）：`.be`（BE 数据字节序，取指恒 LE）、
+  `.aq`/`.rl`（acquire/release 排序，同 RVWMO）、`.so`（strongly-ordered
+  设备访存）——后缀可与 load/store/AMO 组合（`.be` 不适用原子操作）。
+  语法形态：`<op>.<sz>[.be][.aq|.rl|.so]`（后缀组合规则入操作表机读字段）。
+- 非对齐访存架构允许（模拟器按单操作原子语义执行——拆分是纯微架构
+  机制，SRM 不可见）。
 
-### 1.2 操作集草案（v1 = Base + P + 基本 D）
+### 1.2 操作集（v1 = Base + P + 基本 D；v0.2 同步 nwisa.md v0.4.1 §16.4 冻结表）
 
-> 这是**工具链草案**，服务于语法/检查器/模拟器的可落地；最终助记符与
-> 语义以 V0-S 冻结为准。表为机读表（建议 `core/nwisa/spec/op_table`）的
-> 人类可读镜像，含扩展归属、操作数签名、目标 µISA op_class 提示。
+> **事实源等级**：nwisa.md §16.4 规范性操作语义表是语义唯一权威；
+> 本表是其工具链镜像。机读表（建议 `core/nwisa/spec/nwisa_spec.py`）
+> 必须从 §16.4 对齐生成，含扩展归属、操作数签名、守卫合法性、后缀
+> 组合、目标 µISA op_class 提示——汇编器/模拟器/生成器共用。
 
 **Base（整数 64-bit + bundle）**
 
-| 类 | 助记符草案 | 操作数（dst, src…） | 备注 / µISA 目标 |
+| 类 | 助记符 | 操作数（dst, src…） | 备注 / µISA 目标 |
 |---|---|---|---|
-| 算术 | `add`, `sub`, `neg` | `rd, rs1, rs2/imm` | INT_ALU ADD/SUB |
-| 逻辑 | `and`, `or`, `xor`, `not` | `rd, rs1, rs2/imm` | INT_ALU |
-| 进位 | `add.c`（产出 carry）；`adc`（读 carry） | 同 add | 显式 carry，**carry 载体待冻结**（SG-02） |
-| 移位 | `shl`, `shr`, `sar` | `rd, rs1, rs2/imm` | INT_SHIFT LSL/LSR/ASR |
-| 乘法 | `mul`（低半，signed/unsigned 同低半）、`mulh`、`mulhu` | `rd, rs1, rs2` | INT_MUL |
-| 除法 | `div`, `divu`, `rem`, `remu` | `rd, rs1, rs2` | INT_DIV；除零/溢出语义未定（SG-16） |
-| 比较(→GPR) | `slt`, `sltu`（可扩展 `seq` 等） | `rd, rs1, rs2` | INT_ALU/CMP_SLT，写 GPR 布尔值 |
-| 访存 | `ld.b/bu/h/hu/w/wu/d`；`st.b/h/w/d` | `dst/src, [rBase+imm]` | LOAD / STORE_ADDR+STORE_DATA；非对齐动态拆分归后端 |
-| 控制流 | `jmp label`、`call label`、`ret`；条件经 guard | 标签/链接约定 | BRANCH；**链接寄存器约定未定**（SG-13）；无延迟槽假设（SG-06） |
-| 系统 | `nop`；`ecall`/`ebreak` 等借 RV64 特权面 | — | SYSTEM；v1 用户态最小集，特权细节随 C4 |
-| 立即数物化 | `li rd, imm`（助记符草案；编码为 literal 槽或序列待冻结） | `rd, imm64` | 大立即数/字面量槽 B3 未冻结（SG-15） |
+| 算术 | `add`, `sub` | `rd, rs1, rs2/imm` | INT_ALU；mod 2^64 环绕无溢出异常 |
+| 逻辑 | `and`, `or`, `xor`, `not`（单源 `rd, rs1`） | `rd, rs1, rs2/imm` | INT_ALU |
+| 伪操作 | `neg`（=`sub rd,r0,rs`）、`mov`（=`or rd,rs,r0`）、`nop` | — | 不独立分配 opcode；守卫性继承展开形式 |
+| 移位 | `sll`, `srl`, `sra` | `rd, rs1, rs2/imm` | INT_SHIFT；量取低 6bit（`.w` 低 5bit） |
+| 乘法 | `mul`、**`mulh`/`mulhu`/`mulhsu`** | `rd, rs1, rs2` | INT_MUL；mulh 族仅 `.d`（高位积三件套，v0.4.1 含 mulhsu——v0.1 表缺漏修复） |
+| 除法 | `div`, `divu`, `rem`, `remu` | `rd, rs1, rs2` | INT_DIV；边界语义冻结：除零不异常（div 商=-1/全1，rem 余=被除数），INT_MIN/-1 溢出商=INT_MIN 余=0；`.w` 的 INT_MIN=−2^31，结果符号扩展 |
+| 访存 | `ld.b/bu/h/hu/w/wu/d`；`st.b/h/w/d`；`ldx/stx` 索引形 | `dst/src, [rBase+imm12]` 或 `[rBase+rIndex]` | LOAD / STORE_ADDR+STORE_DATA；无缩放；地址更新访存不做 v1 |
+| 原子 | `lr.w/lr.d`、`sc.w/sc.d`；`amoswap/amoadd/amoand/amoor/amoxor/amomin/amomax/amominu/amomaxu .w/.d` | `lr rd,[ra]`；`sc rd,rt,[ra]`；`amo rd,rt,[ra]` | LD_EXCL/ST_EXCL/AMO 裂化（R8 全族冻结）；必须对齐；`.w` 旧值符号扩展；可带 `.aq/.rl` |
+| 控制流 | `(pq) jmp label/imm`、`(pq) jmp rs`（间接）、`(pq) call label`、`ret`（=`jmp r31` 语义糖） | — | BRANCH；每 bundle 至多一个且末 group；无延迟槽；call 链接值=下一 bundle 入口；目标须 bundle 入口（软件保证）/音节对齐（硬件检查） |
+| 系统 | `syscall`、`ebreak`、`fence`、`ifence`、`nop` | — | SYSTEM；陷入类每 bundle 至多一个；fence=RVWMO fence rw,rw；ifence=fence.i 等价 |
+| 立即数物化 | `li rd, imm`（伪操作——32/64-bit literal 槽由汇编器消解） | `rd, imm64` | literal 槽机制（Q6 冻结方向）；32-bit literal 符号扩展、64-bit 全宽（§16.3c） |
 
 **P（Predicate）**
 
-| 类 | 助记符草案 | 说明 |
+| 类 | 助记符 | 说明 |
 |---|---|---|
-| 谓词逻辑 | `p.and`, `p.or`, `p.xor`, `p.not`, `p.mov` | PRED_OP（uisa op_class 17 预留为 NWISA PRED_OP，见 uop-spec §2） |
-| 比较(→PR) | `cmp.<cond>[.<size>] pD, rs1, rs2`，cond∈{eq,ne,lt,le,gt,ge,ltu,leu,gtu,geu} | CMP_TEST；`cmp.lt` 即 nwisa.md §4 风格，缺省 `.d` |
-| 选择 | `sel[.<size>] rd, pN, rs1, rs2` | SEL_CMOV 映射（nwisa.md §3.3/§8 Q4；规则 10 选择性使用） |
-| 条件执行 | guard `(pN)` / `(!pN)` 修饰任意操作 | 见 §1.1.2 |
+| 谓词逻辑 | `pand`, `por`, `pxor`, `pnot`（单源）, `pmov` | PRED_OP（uisa op_class 17 预留）；**单目标**（非对立对）；写 p0=格式级非法 |
+| 比较(→PR) | `cmp.<cond>.<sz> pD, rs1, rs2/imm`，cond∈{eq,ne,lt,le,gt,ge,ltu,leu,gtu,geu} | **三显式操作数**；写**对立对** pD/pD+1；pD 偶编号 p2–p30（15 对，写 p0/奇编号=格式级非法）；cond 语义：lt/le/gt/ge 有符号、ltu/…无符号、`.w` 低32位按条件解释（§16.4 M-3 冻结） |
+| 选择 | `sel.d rd, pN, rs1, rs2` | **仅 .d、四操作数、无守卫变体**；pN 真取 rs1 假取 rs2；SEL_CMOV 映射 |
+| 守卫执行 | `(pN)` 前缀 | 白名单=整数 ALU（add/sub/and/or/xor/not/sll/srl/sra）+ move；访存/sel/cmp/系统一律不可守卫；控制流守卫独立机制；白名单内伪操作继承 |
+
+**显式 carry 链（Base，§12.2 冻结公式）**
+
+| 助记符 | 操作数 | 语义要点 |
+|---|---|---|
+| `add.c` | `rd, cout, ra, rb/imm` | rd=(ra+rb) mod 2^64；cout=(ra+rb ≥ 2^64) 写谓词 |
+| `adc` | `rd, cout, ra, rb/imm, cin` | 含 cin 进位加；cin 读谓词（p0 合法——加 1 正当用法） |
+| `sub.c` | `rd, cout, ra, rb/imm` | cout=borrow-out（ra <u rb） |
+| `sbc` | `rd, cout, ra, rb/imm, cin` | cout=(ra <u rb+cin) 含 cin 借位 |
+
+carry 载体 = **谓词寄存器**（无独立 CARRY 架构位——v0.4.1 冻结，关闭
+SG-02）；cout 单谓词写 p1–p31；**64-bit only**（无 `.w` 变体）。
+语法注：carry 操作有两个显式目标（rd + cout 谓词）——操作数签名
+含 `PRED_DST` 类别。
 
 **基本 D（Explicit Dataflow）**
 
 | 类 | 草案 | 说明 |
 |---|---|---|
-| 局部临时 | `@n` 源/目的操作数（跨 `;;`、bundle 作用域） | TEMP_INT 窗口；nwisa.md §3.2；**基本 D 的定义主体** |
+| 局部临时 | `@n` 源/目的操作数（`@0`–`@15`，跨 `;;`、bundle 作用域、write-once） | TEMP_INT 窗口；v0.4.1 §14 冻结 |
 | 资源类 hint | `{rc=N}` 注解 | hardware-may-ignore；记录用 |
-| （其余 D 操作） | 待 V0-S 冻结（SG-12） | 工具链按扩展描述符表门控，不加硬编码分支 |
+| （其余 D 操作） | 待后续扩展定义（SG-12 保持参数化） | 工具链按扩展描述符表门控，不加硬编码分支 |
+
+**已删除项（相对 v0.1 草案——spec 冻结裁决）**：
+`slt/sltu` 不设独立操作（§16.4 注：cmp+sel 两操作序列表达）；
+`shl/shr/sar` 更名 `sll/srl/sra`（对齐 RISC-V 惯例与 spec 冻结命名）。
 
 **扩展门控**：机读操作表每条含 `ext` 字段（`base`/`p`/`d`/预留 `f`/`v`/…），
 检查器按 `.isa` 声明过滤。新增扩展只需加表项，不改工具代码——
@@ -199,10 +242,13 @@ BundleIR = {
 GroupIR = { ops: [ OpIR, ... ] }
 OpIR = {
   mnemonic, ext, guard: PredRef|None,
-  operands: [ {kind: ARCH_REG|PRED_REG|LOCAL_TEMP|IMM|LABEL|MEM, value, width} ],
+  suffixes: { be?, aq?, rl?, so? },       # v0.2 新增：冻结后缀修饰符显式字段
+  operands: [ {kind: ARCH_REG|PRED_REG|PRED_DST|LOCAL_TEMP|IMM|LABEL|MEM, value, width} ],
   hints: { rc?: int },
   decisions: {...}                  # 可选：检查/编码期附加信息
 }
+# PRED_DST：谓词写目标（cmp 对立对基址 pd 偶编号 / carry cout / 谓词逻辑目标）；
+# 与 PRED_REG（读源，含 guard/cin）区分使检查器 WAW/RAW 展开无需特判。
 ```
 
 IR 是冻结层：语法改进（助记符别名、注解格式化）只改 parser；编码演进只改
@@ -222,26 +268,33 @@ nwisa.md §3.1：bundle 是**合法性断言**，硬件假设编译器已声明�
 | 扩展门控 | 操作/操作数类别属于 `.isa` 声明集；v1 之外扩展拒绝 | 范围约束 |
 | 操作数签名 | 类别、个数、寄存器域（r0–r63、p0–p31）、local temp 索引 < W | 规范一致性 |
 | 立即数范围 | 按格式目录能力查询可编码性（早期逻辑 provider 只查架构位宽） | 编码解耦 |
-| **依赖正确性**（组内） | 同一 group 内：同一架构寄存器不得多写（WAW）；不得读同 group 内被写的架构寄存器（RAW）；读取看到 Group 入口值 | **待 V0-S 冻结精确规则**（SG-04/SG-10）；见下 |
-| **`@n` 作用域** | 仅在 bundle 内；不得跨 `.end` 使用；program order 先定义后使用；单定义/bundle（候选）；数量 ≤ W；仅 TEMP_INT | §3.2 冻结语义 + 候选细化（SG-05） |
-| **group 边界** | `;;` 前后操作不构成非法隐式依赖；跨 `;;` 使用 `@n` 合法；跨 `;;` 架构寄存器写后读合法（可见性语义） | §3.2 Q3 倾向：纯可见性，非 checkpoint |
-| 谓词 | guard 仅 P 扩展；guard 操作数必须是 PR；谓词写/读类别合法 | v1 P 扩展 |
-| 控制流 | 控制流操作位置约束（候选：bundle 最后 group 的最后操作）；无延迟槽；分支目标为 bundle 入口 | 待 V0-S 冻结（SG-06/SG-13） |
+| **依赖正确性**（组内，R6 严格合法性 v0.4.1 冻结，关闭 SG-04/SG-10） | 同一 group 内跨操作：**RAW（program-order 先写后读）非法**；**WAW 非法**；**WAR 合法**；**自读写（同一操作读写同寄存器）合法**。**r0 写不计架构写**（多操作写 r0 不冲突）；多目标操作（cmp 对立对/carry 双目标）按全部目标展开判定；谓词适用完全相同的规则；cmp 对立对**展开后**查 WAW；守卫写仍计架构写（静态判定不豁免） | nwisa.md §3.2(c)/(c1)/§12.1(d) |
+| **`@n` 作用域** | 仅在 bundle 内；不得跨 `.end` 使用；program order 先定义后使用；write-once（单定义/bundle，冻结）；索引 0–15；仅 TEMP_INT 64-bit；谓词不可为 `@n` | v0.4.1 §14/§3.2 冻结，关闭 SG-05 |
+| **group 边界** | 跨 `;;` 架构寄存器 RAW/WAW **合法且有序**（后者生效——group 间传值唯一合法通道）；跨 `;;` 使用 `@n` 合法；`;;` 不构成内存序点；group 对硬件透明（纯编译器/checker 契约，R6 推论） | nwisa.md §3.2(b)/§11.1-4 冻结 |
+| 谓词 | guard 仅白名单操作（数据写回）或控制流操作；guard 操作数必须是 PR；谓词写/读类别合法；**guard 谓词依赖**：同 group 内 program-order 先于 reader 的写 = RAW 非法；program-order 后于 reader 的写 = WAR 合法；读本 bundle 内生产的谓词须生产者在先前 group；bundle 入口已活跃谓词无限制 | v0.4.1 §16.1-7/§12.1 冻结 |
+| 控制流 | 每 bundle 至多一个控制流操作且必须在末 group（违例 = 格式级非法）；无延迟槽；分支目标为 bundle 入口（汇编器/链接器保证对齐）；至多一个陷入类操作（syscall/ebreak） | v0.4.1 §16.1/§13.7(iii) 冻结，关闭 SG-06/SG-13 |
 | 格式可容纳性 | **调用 FormatCatalog 查询**：存在合法格式容纳本 bundle 的操作数/立即数/group 布局；早期平权 provider 仅检查逻辑上限 | B1/B2/B3 未冻结 → 接口化 |
 | 资源类 hint | 语法/范围合法；**不参与任何合法性判断** | 规则 2 |
 
-**依赖正确性规则的设计说明（重要）**：按 §3.1/§3.2，同一 group 内操作
-被声明为相互独立；跨 group 通过可见性有序；`@n` 表达显式生产-消费边。
-因此检查器的典型报错模式：
+**依赖正确性规则的设计说明（重要，v0.2 按 R6 冻结重写）**：R6 严格合法性
+下，同 group 内跨操作 RAW 与 WAW 一律非法（行为未定义由检查器静态拒绝）；
+WAR 与自读写合法且语义平凡正确（顺序 rename/顺序参照天然满足——读到的
+是 group 入口值）。**因此检查器的依赖判定不需要任何快照模拟**——它只
+验证"不存在非法依赖边"，可见性语义由模拟器执行模型自然实现（§2.1）。
+典型报错模式（错误码稳定，供负向测试断言）：
 
-- 同 group 写后读同架构寄存器（未用 `@n` 或拆 group）→ `E_DEP_RAW_SAME_GROUP`；
-- 同 group 双写同架构寄存器 → `E_DEP_WAW_SAME_GROUP`；
+- 同 group 跨操作写后读同架构寄存器（含经展开目标的 cmp/carry 谓词）→ `E_DEP_RAW_SAME_GROUP`；
+- 同 group 双写同架构寄存器/同一谓词（含 cmp 对立对展开重叠）→ `E_DEP_WAW_SAME_GROUP`；
+- cmp 写 p0/奇编号 pd、谓词逻辑/carry 写 p0 → `E_PRED_ILLEGAL_DEST`（格式级非法的汇编期镜像）；
+- guard 不在白名单/访存或 sel 带守卫 → `E_GUARD_NOT_ALLOWED`；
 - `@n` 跨 `.end` 引用 → `E_TEMP_OUT_OF_SCOPE`；
-- `@n` 读未定义/读前定义/重复定义 → 对应错误码；
+- `@n` 读未定义/读前定义/重复定义/索引 ≥16/谓词位写 `@n` → 对应错误码；
+- 多控制流/多陷入同 bundle、控制流不在末 group → `E_CF_PLACEMENT`；
 - bundle 操作数超格式容量 → `E_FORMAT_NO_FIT`（编码冻结后才可能触发）。
 
-> 若 V0-S 对"读取看到 group 入口值"作出不同裁定（例如允许同 group 写后读
-> 经 `;;` 或限制 WAR），只需改规则表中该规则的谓词，检查器/模拟器结构不变。
+> 检查器实现注意：WAR 合法性依赖 program order——IR 的 op 序即汇编文本序，
+> 判定按"先读后写 = 合法、先写后读 = 非法"的方向性执行，不要简化为
+> "同 group 同寄存器一读一写即非法"。
 
 #### 1.3.3 解码器（逆向）共享约束
 
@@ -250,7 +303,7 @@ nwisa.md §3.1：bundle 是**合法性断言**，硬件假设编译器已声明�
   对应 uisa exception_class=ILLEGAL；`macro_t.exception_class` 是唯一权威位
   置，见 uop-spec §4）；
 - 测试生成器的合法 bundle 构造器；
-- 未来 NWISA 解码器 RTL 的规范化合法性断言（V0-S/V0-E 提供编码后）。
+- 未来 NWISA 解码器 RTL 的规范化合法性断言（v1.0 编码冻结后——§8 Q1 冻结门关闭项提供）。
 
 ### 1.4 输出格式与分阶段（推荐）
 
@@ -345,19 +398,26 @@ while running:
         # 以及已定义的 temps（`@n` 显式依赖，可跨 group）
         for op in g.ops:
             if op.guard is not None and not eval_predicate(op.guard, state):
-                continue                   # 谓词假：不写、不访存、不触发异常（候选规则）
+                continue                   # 谓词假：不写回、无异常、无副作用（v0.4.1 冻结）
             vals = read_operands(op, state, temps)
             res  = semantic_eval(op, vals) # 共享语义表：唯一操作语义定义
             write_dest(op, res, state_staging, temps)   # 写架构寄存器或 temps
             if op is load:  staged_mem reads see memory + prior staged commits
             if op is store: staged_mem.append(...)
-            on fault: raise PreciseException(bundle_pc=PC, slot=op.index,
-                                             class=..., cause=...)  # 丢弃 snap 之后全部
+            on fault: record_fault(bundle_pc=PC, slot=op.index,
+                                   class=..., cause=...)   # v0.2：收集而非即时抛出
+            on trap (syscall/ebreak): record_trap(slot=op.index, kind=...)
         commit_group(state, state_staging)  # group 边界：架构写可见（按 group 顺序）
-    commit_memory(staged_mem)              # 无异常才提交；有异常整 bundle 丢弃
+    # v0.2 同步（B-5 冻结）：故障优先于陷入
+    if faults:                             # 任一故障 → bundle 不提交
+        state = snap                      # 架构状态回滚到 bundle 入口
+        raise PreciseException(earliest_fault)   # program order 最靠前；返回=重执行入口
+    commit_memory(staged_mem)              # 无异常才提交
     state.register_commit(staged_mem, B, snap)
-    temps = {}                            # === .end：@n 全部死亡，永不入架构状态
     PC = next_bundle_pc(B, state)          # 顺序下一 bundle，或控制流目标
+    if traps:                              # 提交后投递陷入（返回 PC = 已提交的下一入口）
+        raise TrapException(return_pc=PC, kind=traps[0])
+    temps = {}                            # === .end：@n 全部死亡，永不入架构状态
 ```
 
 **精确语义要素**：
@@ -365,9 +425,18 @@ while running:
 1. **bundle 原子性 = 精确异常单位（规则 5）**：异常时架构状态恢复到该 bundle
    的入口快照；该 bundle 的架构写与内存写均不可见（store 需 gated/暂存后
    丢弃）。临时 `@n` 从不在快照中——异常只需恢复架构寄存器（§3.2(c)）。
-2. **异常定位**：异常记录 `(bundle_pc, slot_index, class)`；`slot_index` 是
-   bundle 内操作的规范序号（IR 展平序，跨 group 连续）。多故障同 bundle 时
-   报告**program order 最靠前**的故障（候选规则，见 SG-07）。
+2. **异常定位与陷入/故障交互（v0.4.1 冻结，关闭 SG-07）**：异常记录
+   `(bundle_pc, slot_index, class)`；`slot_index` = bundle 内操作的
+   program order 序号（**从 0 起计**，literal 槽不计数——SRM 直接消费
+   IR，序号即 IR 展平序，跨 group 连续）。多故障同 bundle 报告
+   **program order 最靠前**者。**返回点二分**：故障类（load/store fault/
+   非法指令/对齐异常等）= 重执行 bundle 入口；同步陷入类（syscall/ebreak）
+   = bundle 提交的**下一入口**（含分支生效时的分支目标）。**交互规则**：
+   陷入仅当 bundle 无故障类异常且完整提交时才投递（全部架构效应先完成）；
+   存在故障 → 故障优先、bundle 不提交、陷入不投递。SRM 实现：先求值完
+   整个 bundle 收集 fault 集；有 fault → 回滚到 snap 并报最早 fault；
+   无 fault 且有 trap → 提交全部效应（含 next-PC），然后投递 trap，
+   记录返回 PC = 已提交的下一入口。
    `uisa_spec` 侧对应 `macro_t.exception_class` + `isa_meta_ref` 保存原始
    bundle 位流/PC（uop-spec §1.1、§4）。
 3. **`;;` group 边界 = 可见性点**：group 内读取看到该 group 入口时的架构值
@@ -376,12 +445,27 @@ while running:
 4. **`@n` 生命周期**：`@n` 在 bundle 内定义、可跨 `;;` 使用、`.end` 处死亡；
    不写入架构寄存器堆、不进 trace 的架构状态、不进异常上下文、不跨调用。
    模拟器内部仅以 `temps` 字典存在，供调试/映射验证的 detail trace 可选导出。
-5. **谓词**：guard 假 → 不写目的、不访存、不触发异常、不消耗副作用（候选；
-   SG-08）。谓词值从 PR 文件读取（group 内谓词定义与读同 group 的可见性
-   规则随 SG-04 一并冻结）。
-6. **无并发/无弱序**：v1 参照模型是单 hart、program order 字节内存视图；
-   C1 弱序模型尚未冻结，多 hart/原子/fence/异常异步不在 SRM v1
-   （预留 `memory_model` 接口，见 §2.4）。
+5. **谓词（v0.4.1 冻结，关闭 SG-08）**：guard 假 → 不写回、无异常、
+   无副作用（白名单仅纯寄存器操作，副作用条款自然平凡化）。SRM 中
+   假守卫操作**不产生架构写事件**（trace 不记录——与硬件 merge 写回的
+   微架构行为等价于架构不写回，§6 注 2）。谓词初值复位为 0，**p0 恒真
+   只读**（硬件常数——写 p0 编码即非法，不存在运行时 p0 写路径）；
+   谓词依赖/可见性适用统一 R6 规则：guard 读本 bundle 内生产的谓词须
+   生产者在先前 group——SRM 按 group 提交点模型自然实现（同组 guard
+   读入口值是合法的 WAR 序或非法 RAW，合法性由检查器管，SRM 对合法
+   输入的语义唯一）。cmp 写对立对原子生效（pd 与 pd+1 同 group 提交点
+   同时可见）。
+6. **内存模型范围（v0.2 同步，关闭 SG-09 内存语义部分）**：SRM v1 是
+   单 hart 模型——跨地址弱序/`.aq/.rl`/fence 在单 hart program-order
+   字节内存视图下**语义平凡化**（不改变可见行为），但**指令本身可执行**
+   （fence/ifence = nop 效果，合法操作必须被接受）。**LR/SC/AMO 必须建模**：
+   LR 建立保留（记录保留地址+粒度 64B 对齐），SC 检查保留有效性
+   （SRM 单 hart 简化：保留仅被自身上下文切换/显式事件失效——单 hart
+   模型下 SC 几乎恒成功，但保留语义必须存在以便向量可表达失败路径：
+   提供 `sc_force_fail` 测试钩）；AMO 读-改-写作为单原子操作求值。
+   非对齐访存按**单操作**语义执行（拆分纯微架构——SRM 无拆分可见性）。
+   `.be` 后缀按 BE 解释数据字节序（必须建模——影响字节序语义）。
+   多 hart 交互/一致性留 `memory_model` 接口（§2.4）。
 7. **确定性**：相同输入 IR/二进制 + 相同初始状态 → 相同 trace，逐字节可复现；
    无时间戳、无随机数。
 
@@ -391,11 +475,12 @@ while running:
 
 | 成分 | 规模/形态 | 说明 |
 |---|---|---|
-| `GPR` | 64 × 64-bit（`r0..r63`） | 是否 `r0` 恒零未定（SG-03）；暂按普通寄存器，参数化 `r0_zero` |
-| `PR` | 32 × 1-bit（`p0..p31`） | 谓词；初始值/保留谓词未定（SG-08） |
-| `PC` | bundle 地址（64-bit 候选） | 指向 bundle 入口；对齐/fetch 模型随编码 |
-| `CARRY` | 1-bit（候选） | 显式 carry（`add.c/adc`）；载体形态待冻结（SG-02） |
-| `MEM` | 字节寻址空间 | 默认 LE；显式 BE 访问语义待冻结（SG-09）；稀疏页表或平坦数组后端 |
+| `GPR` | 64 × 64-bit（`r0..r63`） | **r0 恒零已冻结**（v0.4.1 §15，关闭 SG-03）；写 r0 结果丢弃、不计架构写（依赖判定豁免） |
+| `PR` | 32 × 1-bit（`p0..p31`） | 谓词；**p0 恒真只读已冻结**；复位初值 p1–p31=0 |
+| `PC` | bundle 地址（64-bit） | 指向 bundle 入口；对齐/fetch 模型随编码 |
+| `CARRY` | — | **删除**（v0.2 同步）：carry 载体 = 谓词寄存器（v0.4.1 §12.2 冻结，关闭 SG-02），无独立架构位 |
+| `MEM` | 字节寻址空间 | 默认 LE；`.be` 后缀按 BE 数据字节序（冻结）；稀疏页表或平坦数组后端 |
+| `RESERV` | LR/SC 保留状态 | v0.2 新增：保留地址/粒度（64B 对齐）/有效位——架构意义仅借 SRM 表达 LR/SC 语义，不进异常上下文 |
 | 特权/CSR stub | 可选 | v1 用户态模拟最小集；`mode`/CSR 接口预留（借 RV64 特权面 §7） |
 
 **非架构状态（永不进架构上下文）**：
@@ -407,9 +492,9 @@ while running:
 | `snap` | bundle 内 | 仅实现精确回滚用，不属于架构状态 |
 
 **异常暴露原则**：异常处理程序/`mret`/trap 保存的上下文只含架构状态
-（GPR/PR/PC/CARRY/特权状态）；`@n` 绝不保存恢复。恢复后从异常返回点
-（由异常模型定义：重执行 bundle 入口或跳过？候选重执行入口，SG-07）
-重新执行，编译器无需为临时间隔安排恢复代码。
+（GPR/PR/PC/特权状态）；`@n` 绝不保存恢复。返回点按 v0.4.1 二分：
+故障类 = 重执行 bundle 入口；陷入类 = 已提交的下一入口（见 §2.1-2）。
+编译器无需为临时间隔安排恢复代码。
 
 ### 2.3 跟踪 / 差分比较接口
 
@@ -434,7 +519,7 @@ while running:
 ```json
 // 架构提交记录（每 retired bundle 一条；用于 golden vs RTL 比对）
 {"idx":0,"kind":"commit","pc":"0x80000000","bundle":0,"tag":"smoke_add",
- "arch_writes":{"gpr":{"1":"0x1"},"pr":{},"carry":0},
+ "arch_writes":{"gpr":{"1":"0x1"},"pr":{"2":1}},   # carry 已并入 pr（v0.2）
  "mem_writes":[{"addr":"0x80001000","len":8,"data":"0x..."}],
  "exception":null}
 
@@ -451,8 +536,9 @@ while running:
 {"idx":N,"kind":"final","pc":"...","gpr":{...},"pr":{...},"mem_hash":"..."}
 ```
 
-- 架构比对字段：`arch_writes` 精确相等、`mem_writes` 序列精确相等、
-  异常三元组 `(bundle_pc, slot, exc_class)` 精确相等；最终状态/`mem_hash` 可选。
+- 架构比对字段：`arch_writes`（gpr/pr——carry 已并入 pr）精确相等、
+  `mem_writes` 序列精确相等、异常三元组 `(bundle_pc, slot, exc_class)` 精确
+  相等；**trap 记录**（陷入类：kind + return_pc）同样精确比对；最终状态/`mem_hash` 可选。
 - `detail` 层（`@n` 值、每操作 µISA 字段提示）明确标记**非架构**，只在
   解码/映射验证时启用；不污染架构 trace，防止 `@n` 误当架构状态。
 - 比较器实现建议：复用 `compare_lanea.py` 的框架（解析、计数、分组、
@@ -590,7 +676,7 @@ ct_imac_smoke.s`）以**一目录一用例**组织；`tests/lib/` 提供 `crt0.s
 |---|---|---|
 | 编码（B1/B2/B3） | 格式目录布局集、格式号、操作数域类别前缀、立即数槽、group 边界位、bundle 对齐 | TableGen 可行性/自定义 encoder vs 文本汇编路径研究；不写死二进制 |
 | 操作语义 | Base+P+D 操作集、size/signedness、carry 与谓词语义、异常/故障行为、分支/链接约定 | 用 `nwisa_spec` 机读表做 IR 降低与指令选择实验 |
-| ABI 草稿 | 调用约定（保留/易失、帧/栈对齐）、PR/carry 跨调用规则、`@n` 不跨调用、ELF/重定位与 syscall ABI、位置无关性 | ABI 纸面草案（与 V0-S C4 协同）；仅语义级代码生成实验 |
+| ABI 草稿 | 调用约定（保留/易失、帧/栈对齐）、PR 跨调用规则、`@n` 不跨调用、ELF/重定位与 syscall ABI（Q13 开放）、位置无关性 | ABI 纸面草案（nwisa.md §7.2 系统侧骨架 + Q13 裁决）；仅语义级代码生成实验 |
 | 工具链链路 | 汇编器可编码 + 模拟器可执行（V0-T 交付后） | LLVM 文本 asm 输出 → 我们汇编器 → 模拟器，形成**编译器正确性闭环** |
 
 ### 4.2 建议早期探索问题
@@ -646,7 +732,7 @@ ct_imac_smoke.s`）以**一目录一用例**组织；`tests/lib/` 提供 `crt0.s
 
 | ID | 交付物（设计→实现） | 依赖 | 解除的阻塞 |
 |---|---|---|---|
-| **T0** | 机读 `nwisa_spec` 草案表：操作/操作数/寄存器/扩展/约束规则/参数（W、r0 等） | V0-S A 类冻结语义（缺项带 SG 临时规则） | 所有工具的共同事实源 |
+| **T0** | 机读 `nwisa_spec` 表：操作/操作数/寄存器/扩展/约束规则/参数——**从 nwisa.md v0.4.1 §16.4+§12/§14 冻结条文对齐生成**（无临时规则残留） | v0.4.1 语义冻结（✅ 已达成） | 所有工具的共同事实源 |
 | **T1** | 汇编器前端：parser → Bundle IR（§1.1 语法）+ listing 往返 | T0 | 可写/可解析 NWISA 汇编；IR 成为共享入口 |
 | **T2** | 约束检查器（规则表驱动、稳定错误码、FormatCatalog 能力接口+LogicalProvider） | T0, T1 | **静态合法性门**：把 §3.1 断言变成可执行验证；负向测试可写 |
 | **T3** | 模拟器 SRM MVP：bundle 顺序执行、`@n` 生命周期、精确异常、状态 dump/架构 trace（直接消费 IR，**不经编码**） | T0, T1/T2 规则表 | 编码冻结前即可验证全部语义；向量期望值来源 |
@@ -657,7 +743,7 @@ ct_imac_smoke.s`）以**一目录一用例**组织；`tests/lib/` 提供 `crt0.s
 | **T8** | 独立 golden 解码表（bytes→canonical op 字段）+ µISA 映射预期表 | T0、T4（格式目录）、`uisa_spec` | 解码器 RTL 验证通道 + NWISA→µISA 映射验证通道 |
 | **T9** | 编码冻结后接入真实 `FormatCatalog`（V0-E 产物）；重跑 T4 语料 | B1/B2/B3 冻结（v1.0） | 真正 NWISA 编码；编码器/解码器测试 |
 | **T10** | ELF64 对象写出 + 重定位草稿（P2）；符号/重定位测试 | T4, T9（编码冻结）、SG-14 协调 | 链接器、ELF loader、LLVM 对象输出、ABI/系统集成 |
-| **T11** | 可执行入口/加载契约骨架与 C4 协同（P3） | T10、V0-S C4 | 端到端 NWISA 用户程序运行 |
+| **T11** | 可执行入口/加载契约骨架与系统侧规格协同（P3） | T10、Q13 ABI 裁决 + nwisa.md §7.2 | 端到端 NWISA 用户程序运行 |
 | **L1/L2/L3** | LLVM 并行探索 spike（TableGen/bundler 可行性、文本汇编闭环、ABI 纸面） | 可先于 T9；正确性闭环使用 T3/T4/T5 | 降低编码冻结后的后端试错成本 |
 
 依赖要点：
@@ -666,47 +752,50 @@ ct_imac_smoke.s`）以**一目录一用例**组织；`tests/lib/` 提供 `crt0.s
   （呼应 D2/D7）。
 - **T2 不依赖真实编码**：检查器的格式适配经 `FormatCatalog` 接口；Logical
   Provider 足以完成语义期检查；真实目录在 T9 接入，前端/规则表不变。
-- **T7/T8 可在 T3 后尽早开始**：生成语料同时反馈 V0-S（发现语义缺口/边界）
-  与 V0-E（格式覆盖需求），形成闭环。
+- **T7/T8 可在 T3 后尽早开始**：生成语料反馈 v1.0 编码冻结门（格式覆盖
+  需求——§8 Q1(a)–(g)）与 spec 变更评审（若有），形成闭环。
 - **LLVM 优化层不阻塞任何里程碑**：M 类正确性基线的启动条件是编码+语义+ABI
-  冻结（T9 + V0-S），与 T10 并行即可。
+  冻结（T9 + Q13 ABI），与 T10 并行即可。
 
 ---
 
-## 6. Spec gaps（nwisa.md v0.2 未定、影响工具链设计的问题，反馈 V0-S）
+## 6. Spec gaps 关闭登记表（v0.2 转置：nwisa.md v0.4.1 语义冻结后的 SG 终态）
 
-> 标记：**阻塞**=工具链无法在无裁定下给出确定行为（必须给临时规则才能跑）；
-> **参数化**=可先参数化/接口化，冻结后填入，不阻塞结构设计。
-> 每条给出"当前设计临时处理"，供 V0-S 成文时采纳或修正。
+> v0.1 的 SG 表登记于 nwisa.md v0.2 时代；v0.4.1 语义冻结后绝大多数已
+> 关闭。本表为**关闭状态登记**（每条给出冻结条文指针），不再是开放问题
+> 清单。仍开放的仅编码/系统集成类，不阻塞 T0–T8。
 
-| ID | 缺口/问题（nwisa.md v0.2） | 影响 | 临时处理（工具链） | 级别 |
-|---|---|---|---|---|
-| **SG-01** | Base 精确操作集与语义未枚举（仅方向；size/有符号/取整等） | 汇编助记符、模拟器语义表、µISA 映射表 | §1.2 草案表 + 机读表可替换；不硬编码进工具代码 | 参数化 |
-| **SG-02** | 显式 Carry 的载体与语义（`add.c/adc`：carry 是独立 1-bit 架构位？还是谓词/多谓词？写入/读取/与 SEL_CMOV 接合）——计划 C2 | 状态模型、异常上下文、汇编语法、寄存压力 | 暂按 1-bit `CARRY` 架构状态，`add.c` 写、`adc` 读；语法 `add.c`/`adc` | **阻塞**（C2） |
-| **SG-03** | 64 GPR 中是否有恒零寄存器（如 RV x0），`r0` 是否可写 | 状态模型、编码、ABI、测试期望 | 参数 `r0_zero=false` 默认；模拟器/检查器可切换 | 参数化（ABI 相关） |
-| **SG-04** | bundle/group 内架构寄存器的静态合法性断言的**精确定义**：同 group 允许/禁止 WAR？是否禁止 WAW？读是否必须看到 group 入口值？是否允许经架构寄存器在同 bundle 传值？ | 约束检查器核心规则、模拟器可见性模型、RTL 合法性 | 草案：同 group 无 RAW/WAW，读=group 入口值，WAR 允许；跨 group 顺序可见。规则表可改 | **阻塞** |
-| **SG-05** | `@n` 细化规则：每 bundle 单定义还是可重定义？是否必须先定义后使用？是否仅 64-bit int？每 `@n` fanout 上限？窗口上限 W=8 还是 16（计划 A2 未裁）？`@n` 能否承载谓词/FP（后续扩展）？ | 检查器 `@n` 规则、编码操作数域、模拟器 temp 环境、ABI | 参数 W（默认 8，可 16）；单定义/先定义后用/仅 TEMP_INT；规则表化 | **阻塞**（W 需冻结） |
-| **SG-06** | 控制流在 bundle 内的位置与原子性：分支是否必须在 bundle/最后 group 末尾？bundle 内分支与其它操作提交关系？跳转目标必须 bundle 对齐？是否无延迟槽？"块"（规则 5）是 bundle 还是 group 为原子提交/异常单位？ | 模拟器执行/异常粒度、汇编检查器、编码 | 候选：控制流末 group 最后操作；无延迟槽；bundle=原子提交/异常单位；目标=bundle 入口 | **阻塞** |
-| **SG-07** | 异常精确模型细节：故障 bundle 的架构写/内存写是否回滚（gated store）？同 bundle 多故障报告哪个槽？异常返回点是重执行 bundle 入口还是续行？如何定位槽索引（操作 program order 序？编码槽位号？）？——计划 C5 | 模拟器异常语义、trace 异常三元组、RTL 对齐 | 候选：整 bundle 回滚（含 store 丢弃）；program order 最早故障；`(bundle_pc, op_index)` | **阻塞**（C5） |
-| **SG-08** | 谓词语义细节：guard 假的访存/异常是否被抑制？谓词初始值、保留/恒真谓词（如 p0）？谓词在 group 内的读写可见性？哪些操作可被谓词化（访存/分支/全部）？PR=32 的语义用途 | 模拟器谓词语义、检查器、汇编语法 | 候选：假=不写不访存不异常；PR 普通 1-bit 寄存器，无保留谓词（参数化） | **阻塞** |
-| **SG-09** | 内存语义/访存操作数形式：对齐与未对齐行为（动态拆分还是异常）？显式 BE 访问语法/编码？load/store 地址形式（base+imm / indexed / 地址更新）与宽度？fence/ordering 指令是否在 Base v1？——计划 C1 | 模拟器内存模型、汇编语法、操作表 | 地址 `[base+imm]` + 可选 `[base+idx]`；未对齐默认允许/拆分待定；BE 语法预留；弱序/ fence 留 `memory_model` 接口 | 参数化（语义词需冻结） |
-| **SG-10** | `;;` group 边界语义的精确定义（Q3 已倾向纯可见性）：跨 `;;` 同 bundle 内**架构寄存器**写后读是否合法并可见？group 内操作读取是否严格为 group 入口快照？边界是否对异常/提交粒度有任何作用？ | 同 SG-04；检查器/模拟器可见性 | 候选：group 是可见性点，group 内读入口值，跨 group 写后可读；非提交单位 | **阻塞**（与 SG-04 合并冻结） |
-| **SG-11** | bundle/group 的合法容量上限（与编码解耦的架构上限）：最大操作数/group、最大操作数/bundle、最大 group 数、bundle 字节对齐/宽度（§4 基础 64/128/256 变长未定） | 检查器、生成器合法语料、临时格式 | 参数：`max_ops_per_group`、`max_ops_per_bundle`、`max_groups`（由 V0-E/编码评估后冻结）；临时 provider 给保守值 | 参数化（生成语料前最好冻结） |
-| **SG-12** | "基本 D" 的完整定义：除 `@n` 外 D 是否含资源类 hint、显式依赖/预取/数据流操作？资源类 hint 的语法/编码？ | 操作表/扩展门控、汇编语法、检查器 | 预留 `{rc=N}` 注解与扩展表项；不依 hint 判合法性（规则 2） | 参数化 |
-| **SG-13** | 分支/调用的链接约定：`call/ret` 链接寄存器/栈约定？分支条件是否纯谓词 guard（无隐式 flags）？分支偏移语义（bundle 相对/字节）？指令地址/PC 宽与对齐 | 模拟器 PC/控制流、ABI、编码重定位 | 暂定 guard 条件 + `call` 写约定链接寄存器（ABI 草稿定，如 `ra`）；无 flags | 参数化（ABI 前需冻结） |
-| **SG-14** | ELF/ABI 标识：`EM_NWISA` 机器号、`e_flags` 扩展位定义、重定位类型编号、syscall ABI、signal frame、ELF loader 契约（nwisa.md §7；计划 C4） | ELF 对象（P2）/加载器/LLVM | 文档内临时私有号 + 参数化 `e_flags`；P2 前置协调；不阻塞前端/模拟器 | 参数化（系统集成前需协调） |
-| **SG-15** | 大立即数/字面量语义：64-bit 立即数如何物化（literal 槽 B3/序列/专用操作）？`li` 是否架构操作？立即数符号/零扩展规则？ | 汇编操作表、编码、模拟器、ABI | `li` 作为助记符草案映射 literal 槽/序列；语义按 canonical 值 | 参数化（B3） |
-| **SG-16** | 运算边界语义：除零/有符号溢出（`div/rem`）、移位量超宽、有符号乘法高位（`mulh` 符号组合）、`add.c` 进位定义 | 模拟器语义表、定向向量期望 | 暂按常见定义（除零→异常或 0？标记待定）；表内参数化 | 参数化（语义向量前需冻结） |
-| **SG-17** | 非法 bundle/编码的架构行为：违反合法性断言（如 group 内 RAW）是静态约定"未定义"还是解码器必须报 `ILLEGAL`？解码器检查职责边界（格式级 vs 依赖级）？ | 模拟器/解码器 illegal 路径、RTL 验证、uisa `exception_class` | 暂定解码器需检出并报 `ILLEGAL`（`macro.exception_class` 权威）；检查器与运行期共用规则表 | **阻塞**（解码器验证前需冻结） |
+| ID | v0.1 缺口 | v0.4.1 终态 | 规格指针 |
+|---|---|---|---|
+| **SG-01** | Base 操作集未枚举 | **✅ 关闭**——§16.4 规范性操作语义表冻结（含尺寸/有符号/边界行为全定义）；§1.2 已对齐 | nwisa.md §16.4 |
+| **SG-02** | carry 载体形态 | **✅ 关闭**——carry 载体=谓词寄存器（无独立 CARRY 位）；`add.c/adc/sub.c/sbc` 精确公式冻结，64-bit only，cout 单谓词 p1–p31 | §12.2 |
+| **SG-03** | r0 恒零？ | **✅ 关闭**——r0 硬零冻结；写 r0 丢弃且不计架构写 | §15/§16.4 注 |
+| **SG-04** | group 内依赖合法性精确定义 | **✅ 关闭**——R6 严格合法性：跨操作 RAW/WAW 非法、WAR/自读写合法、r0/多目标/谓词展开规则齐备 | §3.2(c)/(c1) |
+| **SG-05** | `@n` 细化（W/单定义/类型） | **✅ 关闭**——W=16（`@0`–`@15`）、write-once、先定义后使用、仅 64-bit 整数、谓词不可为 `@n` | §14/§3.2 |
+| **SG-06** | 控制流位置/延迟槽/原子单位 | **✅ 关闭**——每 bundle 至多一个控制流操作且末 group（违例格式级非法）；无延迟槽；bundle=原子提交/异常单位；目标=bundle 入口（软件保证+硬件音节对齐检查） | §16.1 |
+| **SG-07** | 异常精确模型/返回点/槽索引 | **✅ 关闭**——bundle 原子回滚；最早故障；返回点二分（故障=重执行入口/陷入=提交的下一入口）；陷入/故障交互冻结（故障优先）；slot=program order 序从 0 起 | §13.7 |
+| **SG-08** | 谓词假语义/初始值/白名单 | **✅ 关闭**——假=不写回无异常无副作用；p0 恒真只读、余复位 0；白名单=整数 ALU+move（含 not）；守卫写仍计静态架构写 | §12.1 |
+| **SG-09** | 内存语义/对齐/BE/地址形式 | **✅ 关闭**——`[base+imm12]`+`[base+idx]` 索引形（无缩放）；非对齐允许（SRM 单操作语义）；`.be` 后缀冻结；fence+ifence 两件套 | §16.2/§11 |
+| **SG-10** | `;;` 语义精确定义 | **✅ 关闭**——纯可见性/依赖语义（R6 后 group 对硬件透明）；跨 group RAW/WAW 合法有序；非内存序点非提交单位 | §3.2(b) |
+| **SG-11** | bundle/group 容量上限 | **🔄 部分**——逻辑上限参数化保留；架构上限冻结属 v1.0 编码冻结门（§8 Q1(g)，T4 事实帽 13 ops/bundle 参考）；不阻塞 T0–T8（LogicalProvider 按参数运行） | §8 Q1(g)/§17 Q15 |
+| **SG-12** | 基本 D 完整定义 | **🔄 参数化保持**——`@n`+`{rc=N}` 已冻结足够 v1；其余 D 操作后续扩展定义 | §14 |
+| **SG-13** | 链接约定/分支语义 | **✅ 关闭**——分支条件纯谓词 guard；call 链接值=下一 bundle 入口（候选链接寄存器 r31 随 ABI 文档 Q13 终稿——**ABI 层开放项，不阻塞语义工具链**）；分支偏移 PC 相对字节（基准=本 bundle 起始） | §16.1 |
+| **SG-14** | ELF/ABI 标识/机器号 | **🔄 保持开放**——P2 前置协调项；不阻塞 T0–T8 | §17 Q13/系统集成 |
+| **SG-15** | 大立即数物化/扩展规则 | **✅ 语义关闭**——`li` 为伪操作（literal 槽由汇编器消解）；32-bit literal 符号扩展/64-bit 全宽/小立即数符号扩展 −32..+31（R5′）/imm12 符号扩展全部冻结；**槽位编码**属 v1.0 冻结门 | §16.3/§8 Q1(c) |
+| **SG-16** | 运算边界语义 | **✅ 关闭**——除零/溢出/移位量/mulh 三件套全冻结 | §16.2-3/4/5 |
+| **SG-17** | 非法 bundle 架构行为 | **✅ 关闭**——格式级非法（decoder 必须报 ILLEGAL）vs 依赖级非法（行为未定义、checker 静态拒绝）二分冻结；运行期解码器仅对格式级负责 | §13.8 |
 
-**需 V0-S 优先冻结（阻塞工具链确定行为）**：SG-02、SG-04、SG-05（尤其 W）、
-SG-06、SG-07、SG-08、SG-10、SG-17。其余可参数化落地，随后填入。
+**结论**：v0.1 的 8 项"阻塞"缺口（SG-02/04/05/06/07/08/10/17）全部关闭；
+剩余开放项均为编码/ABI/系统集成类（SG-11/12/13-ABI/14），按设计不阻塞
+T0–T8 语义工具链。工具链实现 lane 可全文按冻结语义实施，无临时规则残留。
 
 ---
 
 ## 附：与其他文档的接合点
 
-- **V0-S**：吸收本文件的 §1.2 操作表草案、SG 列表与 §2 语义裁定建议入 v0.3。
+- **spec（已闭环）**：v0.1 的 §1.2 操作表草案与 SG 列表已全部回灌 nwisa.md——
+  v0.4.1 语义冻结达成（SG-01…17 关闭登记见 §6）；本文件 §1.2/§2 已反向
+  按冻结条文同步，后续 spec 演进走 oracle 复审+版本升级程序。
 - **V0-E**：本文件 §1.6 的 `FormatCatalog` 接口是编码评估产物的消费接口；
   §3.2 格式覆盖矩阵是 V0-E 原型译码器验证语料的需求来源。
 - **µISA/硬件 lane**：§3.2(ii) 映射不变量与 uop-spec §2/§4/§6 枚举对齐；
