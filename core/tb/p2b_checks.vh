@@ -52,9 +52,11 @@ function exp_tv_p0;
                     (fn == `UISA_FN_CSR_RS) || (fn == `UISA_FN_CSR_RC));
     end
     else if (oc == `UISA_OC_FP) begin
-      exp_tv_p0 = !((fn == 8'd0) && ((opsz == `UISA_OS_B16) ||
-                                     (opsz == `UISA_OS_B32) ||
-                                     (opsz == `UISA_OS_B64)));
+      // Pass 2d §2.6: only fmv.*.x (FN=FMV_F_X) is pipe0-valid FP; all other
+      // live scalar-FP canonical rows are type_viol + safe zero on pipe0.
+      exp_tv_p0 = !((fn == `UISA_FN_FMV_F_X) && ((opsz == `UISA_OS_B16) ||
+                                                (opsz == `UISA_OS_B32) ||
+                                                (opsz == `UISA_OS_B64)));
     end
     else if (oc == `UISA_OC_VECTOR) begin
       exp_tv_p0 = !((fn == `UISA_FN_VSETVLI) || (fn == `UISA_FN_VSETIVLI) ||
@@ -103,9 +105,11 @@ function exp_tv_p1;
       exp_tv_p1 = !((fn == `UISA_FN_EXT) || (fn == `UISA_FN_EXTU));
     end
     else if (oc == `UISA_OC_FP) begin
-      exp_tv_p1 = !((fn == 8'd0) && ((opsz == `UISA_OS_B16) ||
-                                     (opsz == `UISA_OS_B32) ||
-                                     (opsz == `UISA_OS_B64)));
+      // Pass 2d §2.6: only fmv.*.x (FN=FMV_F_X) is pipe1-valid FP; all other
+      // live scalar-FP canonical rows are type_viol + safe zero on pipe1.
+      exp_tv_p1 = !((fn == `UISA_FN_FMV_F_X) && ((opsz == `UISA_OS_B16) ||
+                                                (opsz == `UISA_OS_B32) ||
+                                                (opsz == `UISA_OS_B64)));
     end
     else if (oc == `UISA_OC_VECTOR) begin
       exp_tv_p1 = !((fn == `UISA_FN_VMV_V_X) || (fn == `UISA_FN_VMV_S_X));
