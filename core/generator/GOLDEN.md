@@ -133,7 +133,8 @@ is recognized unconditionally (ADAPTER-PORTS §3.1, adjudication §C).
 
 | Family | Status | Notes |
 |---|---|---|
-| Scalar FP F/D and Zfh H forms (OP-FP 0x53, FMA 0x43/47/4B/4F, FP loads/stores 0x07/0x27 funct3=1..3, C.FLD/C.FSD/C.FLDSP/C.FSDSP) | Y | legal iff `fs!=0`, encoding valid, rm legal (rm 5/6 illegal; rm 7 illegal if frm in 5..7). Legal -> op_class FP, function_id=0, ext_func=0, attributes[7]=1, other fields zero; **fmv.h.x / fmv.w.x / fmv.d.x additionally carry operand_size B16/B32/B64** (canonical width distinction, Pass 2b). |
+| Scalar FP arithmetic (OP-FP 0x53, FMA 0x43/47/4B/4F) | Y | legal iff `fs!=0`, encoding valid, rm legal (rm 5/6 illegal; rm 7 illegal if frm in 5..7). Legal -> op_class FP, function_id=0, ext_func=0, attributes[7]=1, other fields zero; **fmv.h.x / fmv.w.x / fmv.d.x additionally carry operand_size B16/B32/B64** (canonical width distinction, Pass 2b). |
+| Scalar FP memory (FP loads/stores 0x07/0x27 funct3=1..3, C.FLD/C.FSD/C.FLDSP/C.FSDSP, custom-0 indexed fl/fr*/ur* f3=6/7) | Y | legal iff `fs!=0`, encoding valid. **Pass 2c P2CX**: legal -> op_class LOAD / STORE_ADDR with function_id LD_FP / ST_FP (0x92/0xA2), operand_size B16/B32/B64, imm[11:0]=decoder offset, ext_func[1:0]=shift exponent, attrs[10]=INDEXED, attrs[6]=OFF_ZEXT, attrs[11]=COMP_SP for c.*sp; `flrw/flurw` carry `result_mode=SEXT` (legacy sign_extend quirk); base rs1 emitted as src0. |
 | Vector OP-V (0x57), vector loads/stores (0x07/0x27 funct3=0,5,6,7) | Y | legal iff `vill=0` (vset* config encodings exempt). Legal -> op_class VECTOR, ext_func=0, attributes[7]=1; vsetvli/vsetivli/vsetvl emit function_id VSETVLI/VSETIVLI/VSETVL (`0xE0/0xE1/0xE2`), vmv.v.x/vmv.s.x emit VMV_V_X/VMV_S_X (`0xE3/0xE4`), all other vector ops keep function_id=0 (Pass 2b canonical extension). |
 | Vector vendor-ID snapshot | note | Contract-deviation per adjudication B15: vendor `ct_idu_id_decd.v` hardwires `x_vec_inst=0`; golden keeps vill gating per contract. |
 
@@ -194,8 +195,10 @@ already rules.  Summary of the adopted items:
 
 - **Attributes (`attributes[11:0]`)**: `[3:0]` BRCC cond code; `[4]`
   aq/cache_share; `[5]` rl/cache_flush; `[6]` indexed `ur` low-32 zext;
-  `[7]` UNSUPPORTED (FP/VECTOR); `[8]` cache_mmu; `[9]` CSR_IMM; `[11:10]`
-  reserved.  (Adjudication A, B1, B12; matches uisa_spec.py comments.)
+  `[7]` UNSUPPORTED (FP/VECTOR execution); `[8]` cache_mmu; `[9]` CSR_IMM;
+  `[10]` INDEXED (P2CX indexed load/store); `[11]` COMP_SP (P2CX compressed
+  stack-pointer lsfifo=0).  (Adjudication A, B1, B12; P2CX 2c-A; matches
+  uisa_spec.py ATTR_BITS.)
 - **CSR**: `imm[11:0]=csr`, `imm[16:12]=zimm` zero-extended, upper bits 0;
   immediate form marks `attributes[9]=1` and emits `src0_vld=0` (adjudication
   G.1: rs1 field is zimm, not a register read; the field value is still
@@ -203,8 +206,9 @@ already rules.  Summary of the adopted items:
   `attributes[9]=0`, `src0_vld=1`, `imm[16:12]=0`.  (B1 + G.1)
 - **FENCE**: `imm=(fm<<8)|(pred<<4)|succ`, `imm_kind=INLINE`, `ext_func=0`.
   (B2)
-- **SFENCE.VMA**: `src0=rs1`, `src1=rs2` as-decoded valid=1 (x0 included),
-  no `ext_func` packing.  (B3)
+- **SFENCE.VMA**: `src0=rs1`, `src1=rs2` as-decoded valid=1 (x0 included);
+  P2CX: `ext_func[1:0]` = inst_mode from rs1/rs2 zero-ness
+  (00 both zero, 01 rs1 zero, 10 rs2 zero, 11 both nonzero).  (B3 / P2CX)
 - **EXT/EXTU**: `imm[5:0]=lsb(op[25:20])`, `imm[11:6]=width-1`
   (`(op[31:26]-op[25:20]) & 0x3f`), `imm_kind=INLINE`.  (B4)
 - **MVEQZ/MVNEZ**: `src0=rs1(data)`, `src1=rs2(condition)`, `src2=rd(old)`,
@@ -314,7 +318,8 @@ already rules.  Summary of the adopted items:
 7. **Vector decode**: golden gates vector by `vill` per contract/adjudication
    B15; vendor ID snapshot hardwires `x_vec_inst=0` (contract-deviation).
 8. **FP legality**: architectural F/D/Zfh encoding validity + fs + reserved-rm
-   checks; only op_class FP + UNSUPPORTED attribute are semantic.
+   checks; scalar FP arithmetic keeps op_class FP + UNSUPPORTED attribute;
+   FP memory forms are canonical LOAD/STORE_ADDR with LD_FP/ST_FP (P2CX).
 9. **c.ebreak vs c.jalr**: distinguished by rd bits11:7; legacy pipe0's
    simplified row keys on rs2=0 only.
 10. **C.SLLI hint markers**: rd=0/imm=0 treated as legal HINT per spec

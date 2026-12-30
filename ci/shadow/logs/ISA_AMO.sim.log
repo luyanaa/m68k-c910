@@ -1,3 +1,33 @@
+[probe] time=4096
+[probe] time=8192
+[probe] time=12288
+[probe] time=16384
+[probe] time=20480
+[probe] time=24576
+[probe] time=28672
+[probe] time=32768
+[probe] time=36864
+[probe] time=40960
+[probe] time=45056
+[probe] time=49152
+[probe] time=53248
+[probe] time=57344
+[probe] time=61440
+[probe] time=65536
+[probe] time=69632
+[probe] time=73728
+[probe] time=77824
+[probe] time=81920
+[probe] time=86016
+[probe] time=90112
+[probe] time=94208
+[probe] time=98304
+[probe] time=102400
+[probe] time=106496
+[probe] time=110592
+[probe] time=114688
+[probe] time=118784
+[probe] time=122880
 	********* Init Program *********
 	********* Wipe memory to 0 *********
 	********* Read program *********

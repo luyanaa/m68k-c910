@@ -136,19 +136,23 @@ document; golden and adapter must converge on the same table).
   `[3:0]` BRCC cond code; `[4]` AQ (AMO/LR/SC) or CACHE_SHARE (BARRIER);
   `[5]` RL (AMO/LR/SC) or CACHE_FLUSH (BARRIER);
   `[6]` indexed-load/store `ur` OFF_ZEXT (opcode bit 28);
-  `[7]` UNSUPPORTED (FP/VECTOR); `[8]` CACHE_MMU (BARRIER/CACHEOP);
-  `[9]` CSR_IMM (imm-form CSR); `[11:10]` reserved = 0.
-* `ext_func[15:0]`: only the adjudicated spellings are used —
-  mul-acc family `ext_func[3:0] = 1..6` (B7) and CACHEOP/SYNC
-  `ext_func[10:0] = slot_opcode[25:15]` (B8). All other instructions emit 0.
+  `[7]` UNSUPPORTED (FP/VECTOR execution); `[8]` CACHE_MMU (BARRIER/CACHEOP);
+  `[9]` CSR_IMM (imm-form CSR); `[10]` INDEXED (custom-0 indexed load/store,
+  P2CX); `[11]` COMP_SP (compressed stack-pointer lsfifo=0, P2CX).
+* `ext_func[15:0]`: adjudicated spellings — mul-acc family `ext_func[3:0] = 1..6`
+  (B7); CACHEOP/SYNC `ext_func[10:0] = slot_opcode[25:15]` (B8); P2CX:
+  LOAD/STORE_ADDR `ext_func[1:0]` = shift exponent (`4'b0001 << exp`), and
+  BARRIER/SFENCE `ext_func[1:0]` = inst_mode from rs1/rs2 zero-ness. All other
+  instructions emit 0.
 * CSR (B1): `imm[11:0]` = csr address; immediate forms also place
   `imm[16:12]` = zero-extended `zimm` and set `attributes[9]=1`; register
   forms have `attributes[9]=0`. `src0` outputs the rs1-field register with
   `valid=1` for both forms (execution ignores it for imm form).
 * FENCE (B2): `imm = (fm<<8)|(pred<<4)|succ` (`slot_opcode[31:20]`),
   `imm_kind=INLINE`, `ext_func=0`.
-* SFENCE.VMA (B3): `src0=rs1`, `src1=rs2`, both `valid=1` (including x0),
-  `ext_func=0`.
+* SFENCE.VMA (B3 / P2CX): `src0=rs1`, `src1=rs2`, both `valid=1` (including
+  x0), `ext_func[1:0] = inst_mode` (00 both zero, 01 rs1 zero, 10 rs2 zero,
+  11 both nonzero).
 * EXT/EXTU (B4): `imm[5:0]=op[25:20]` (lsb), `imm[11:6]=width-1`
   (`op[31:26]-op[25:20]`, zero-extended), `imm_kind=INLINE`.
 * `mveqz/mvnez` (B5): `src0=rs1` (data), `src1=rs2` (condition),
@@ -163,8 +167,14 @@ document; golden and adapter must converge on the same table).
     raw LR → `LOAD/LD_EXCL`; raw SC → `STORE_ADDR/ST_EXCL` with store data
     in `src2` and success writeback in `dst`.
   * split-role pieces (`slot_role` 3/4/5/7): AMO_LR→`LOAD/LD_EXCL`,
-    AMO_SC→`STORE_ADDR/ST_EXCL`, AMO_LOAD→`LOAD/LD`,
-    AMO_STORE→`STORE_ADDR/ST` (store data in `src2`).
+    AMO_SC→`STORE_ADDR/ST_EXCL`, AMO_LOAD→`LOAD/LD_AMO` (P2CX atomic-half
+    marker), AMO_STORE→`STORE_ADDR/ST_AMO` (store data in `src2`).
+  * P2CX FP memory forms: flh/flw/fld, fsh/fsw/fsd, c.fld/c.fsd/c.fldsp/
+    c.fsdsp and custom-0 indexed fl/fr*/ur* → `LOAD/LD_FP` or
+    `STORE_ADDR/ST_FP`, width in `operand_size`, offset in `imm[11:0]`, shift
+    in `ext_func[1:0]`, `attributes[10]=INDEXED`, `attributes[6]=OFF_ZEXT` (ur),
+    `attributes[11]=COMP_SP` (c.*sp), `flrw/flurw` `result_mode=SEXT`, base
+    rs1 in `src0`.
 * Pseudo-AUIPC (B11): `INT_ALU/ADD`, `pc_src=1`, `imm=4` for 4-byte slots
   (and `imm=2` when `slot_length==0`, i.e. compressed-origin C.JALR piece),
   `imm_kind=INLINE`, `dst` = link register from opcode `rd`.
@@ -175,8 +185,10 @@ document; golden and adapter must converge on the same table).
 * T-Head type2/type3 raw memidx (B16): raw encodings (`lbib/lbia/.../sdia`,
   `lwd/lwud/ldd/swd/sdd`) are illegal; only the post-split ordinary pieces are
   decoded. Legal indexed loads/stores accept only the `lr*/lur*` and `sr*/sur*`
-  sets; `imm` carries the 2-bit shift `op[26:25]` (`INLINE`), `attributes[6]`
-  carries the `ur` flag.
+  sets; P2CX: shift `op[26:25]` is carried in `ext_func[1:0]`, `imm[11:0]=0`
+  (decoder offset), `attributes[10]=INDEXED`, `attributes[6]` carries the `ur`
+  flag. Compressed c.*sp forms carry `attributes[11]=COMP_SP` and their
+  decoder offset in `imm[11:0]`.
 * T-Head `tst`: `imm = op[25:20]` (6-bit bit index), `src0=rs1`, `result_mode=ZEXT`
   (converged with golden `GOLDEN.md` §4 / adjudication §F.4; `rs2` field is
   not a register source).

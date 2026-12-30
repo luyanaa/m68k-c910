@@ -1,10 +1,11 @@
 # INTEGRATION4 契约：Pass 2c pipe3/pipe4（LSIQ 双发射口）控制面 cutover
 
-状态：**草案 v0.5（2026-12-30）**，未冻结。v0.5：oracle 复审
-FREEZE-WITH-AMENDMENTS 修订全落——§1.1-5/6 掩蔽矛盾消除、§3 事实修正、
-§5 detector 显式端口冻结、§6 计数精确化+bypass/replay 断言闭合、
-§7/§10 覆盖清单合一、§8b 谓词 legacy 域化、§9/§10 状态一致化。
-**残余冻结门**：shadow monitor 回归证据（§9-4，在飞）。冻结前置条件见 §9。
+状态：**✅ 冻结 v1.0（2026-12-30）**。冻结路径：草案 v0.1→v0.5 五轮
+（R recon 回填→oracle NO-GO→2c-A/2c-G 前置闭合→oracle 复审
+FREEZE-WITH-AMENDMENTS→修订全落）→ shadow 回归 5/5 PASS 全零
+（hello_world 3992/ISA_IMAC 4387/csr 103/ISA_AMO 23550/ISA_BARRIER 9078
+valid，error_count=0 violations=0，adapter FP 访存改类后行为中性证实）。
+本契约条款对 GEN/B1/B2/B3 具约束力；变更需 oracle 复审+契约升版。
 本契约格式沿用 INTEGRATION2/3 模板。Pass 2a（pipe2）与 2b（pipe0+1）均已
 signoff（tag `pass2a-phase1-signoff`、`pass2b-signoff`），其 oracle 先例
 全部适用，不重复抄写，引用 `INTEGRATION2-CONTRACT.md` §7 与
@@ -463,11 +464,11 @@ valid 行全分类、default type_viol+安全零。
    --check 8 文件 byte-identical；同布局下 is_pipe_entry 无第三 sibling
    确认。交付：`core/generator/LSIQ-GEN-FEASIBILITY.md`。
 4. ~~本契约 §2/§4/§5/§6 修订落文~~ **✅ 完成**（v0.4/v0.5 两轮）。
-5. **shadow monitor 回归**（oracle 复审增补，2b 先例对齐）：adapter 将
-   FP 访存从 FP/UNSUPPORTED 改类 LOAD/STORE_ADDR 后，shadow 监视器豁免
-   计数必须逐例不变（行为中性证实）或产出计数化豁免映射表。
-   命令 `REBUILD_SIM=1 ci/shadow/run_shadow.sh hello_world ISA_IMAC csr
-   ISA_AMO ISA_BARRIER`。**在飞，结果为最后一道冻结门**。
+5. ~~shadow monitor 回归~~ **✅ 完成（2026-12-30）**：5/5 PASS，
+   error_count=0 violations=0 全例（hello_world total_valid=3992 /
+   ISA_IMAC 4387 / csr 103 / ISA_AMO 23550 / ISA_BARRIER 9078；
+   日志 `ci/shadow/logs/*.sim.log`）。adapter FP 访存改类后监视器行为
+   中性证实，无需豁免映射表。
 6. oracle 复审 verdict FREEZE-WITH-AMENDMENTS 已取得（2026-12-30）；
    第 5 项闭合即冻结，无需第三轮评审（修订全部为文本精确化，
    oracle 复审原文明示 "no further recon or architecture change needed"）。
