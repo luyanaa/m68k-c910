@@ -1,10 +1,11 @@
 # P2D-D0 过程注记（NWISA Decoder 契约冻结 lane D0）
 
-> 状态：D0 lane 交付伴随注记（2026-12-30）。本文件记录：
+> 状态：D0 lane 交付伴随注记（**v1.1，2026-12-31 已应用 oracle round-2
+> ADJ §8 回写**；原 2026-12-30 v1.0）。本文件记录：
 > 1) 对 ADJ（`doc/arch/nwisa/decoder-arch-adjudication.md`，commit 8f2850b）
 >    的逐项解释决定；
-> 2) STOP-and-report 清单（ADJ 缺口/不自洽，需 orchestrator/oracle 裁决）；
-> 3) oracle 问题候选与未决观察。
+> 2) STOP-and-report 清单（**round-2 已全部关闭，§2 为历史记录**）；
+> 3) oracle 问题候选与未决观察（**round-2 已裁决，§5 为最终应用记录**）。
 > 本 lane 只写：
 > - `core/rtl/NWISA-DECODER-CONTRACT.md`（绑定契约）
 > - `core/rtl/P2D-D0-NOTES.md`（本文件）
@@ -21,18 +22,17 @@
 | §3 FAB + framer | ✅ 完整 | 容量下限/推荐、syllable 组装、定界算法与长度表、跨行/跨页/异常/回压/LBUF tie-off |
 | §4 解码核心 + DLC 矩阵 | ✅ 完整（23 条逐条） | 硬件/编译期/信任边界逐条追溯 ADJ §2.5；含占位 µop 全字段、DLC-05 正向门、rule_id 精确门、优先级顺序、全 bundle 扫描要求、COR/DBR 字段与宽度 |
 | §5 DBQ + 发射 | ✅ 完整（C1–C14 逐条） | DBR/DBQ 容量、straddle、macro_t 逐位复制、group_seq、flush/stall、macro_ref 作用域、时序隔离/寄存要求 |
-| §6 uISA v0.3 diff | ⚠️ 完整但含 1 阻断 | attributes/inst_len/fault_slot/IMM_W/MERGE64/新 FN/cond/GROUP/isa_meta 记录与 sidecar、RV64 nil 证明、重生成门；`.w` 谓词化 RESULT_MODE 组合为 `STOP-S3` |
-| §7 映射规范 | ⚠️ 完整但含 2 阻断 | 全部冻结 op 已逐类映射表（含 D-half/AMO/LR/SC/carry/cmp/sel/branch/load/store/nop/sys/fence）；多立即数源 `STOP-S1`、AMO 中间值载体 `STOP-S2`、`STORE_DATA` FN `STOP-S4`；最坏展开证明 13×3+2=41≤64 |
+| §6 uISA v0.3 diff | ✅ 完整（round-2 已回写） | attributes/inst_len/fault_slot/IMM_W/MERGE64/**MERGE_W32=9**/新 FN/cond/GROUP/**SCRATCH_INT=9**/STORE_DATA 保留无 FN/isa_meta 记录与 sidecar、RV64 nil 证明、重生成门；原 STOP-S3 已关闭（§6.5/§7.13） |
+| §7 映射规范 | ✅ 完整（round-2 已回写） | 全部冻结 op 已逐类映射表（含 D-half/AMO 4-piece/LR/SC/carry/cmp/sel/branch/load/store/nop/sys/fence）；双立即数物化 + `SCRATCH_INT`；`STORE_DATA` 保留无 FN；最坏展开 **p_max=4/N_max=13×4=52≤64**（无 decoder fence） |
 | §8 PC/分支/预测 | ✅ 完整 | PC_W、direct offset、call/ret、CF 输出、预测 hint-only 重定义、Pass3 PIN-1..6 |
 | §9 验证架构 | ✅ 完整 | 三信道差分适配、表驱动流、DLC 23 矩阵格式、语料复用、字节确定、FINAL 证据格式、结构断言 |
 | §10 Lane 结构 | ✅ 完整 | D1–D4 + U0（2d-A 后）写域/验证归属/证据/依赖边 |
-| §11 边界与风险 | ✅ 完整（24 项） | 含 flush 角、DBQ 溢出、straddle+flush、fetch-exc 优先级、DLC-05、sentinel/空槽、DLC-01 framing halt、STOP 项、DLC 优先级、isa_meta、容量算术等 |
-| §12 STOP 索引 | ✅ | 指向本文件 |
+| §11 边界与风险 | ✅ 完整（24 项，round-2 更新 R8–R13/R14–R16/R24） | 含 flush 角、DBQ ≥6/≥30、straddle+flush、fetch-exc、DLC-05、sentinel/空槽、DLC-01 framing halt、DLC 优先级、isa_meta 0/1..255、p_max=4/52 等 |
+| §12 Round-2 关闭索引 | ✅ | STOP-S1..S6 全部 CLOSED；OQ-7..13 APPLIED；无开放阻断 |
 
-**结论**：除 §6/§7 的 3 个阻断映射点（S1/S2/S3）与 1 个条件阻断（S4）
-及 2 个非功能确认点（S5/S6）外，契约可支撑 D1–D4 完整执行；阻断项
-不影响 D1 表/矩阵、D2 BFI/FAB、D3 解码/DLC/字段验证，只影响 D4 完整
-映射与 U0 的 `.w` MERGE64 语义落地。
+**结论（round-2 后）**：STOP-S1..S6 全部由 oracle round-2 裁决关闭，
+OQ-7..OQ-13 全部确认/否决并已回写；契约 v1.1 可支撑 D1–D4 与 U0 完整
+执行，**无开放阻断项**。历史问题与最终处置见 §5。
 
 ---
 
@@ -60,7 +60,8 @@
 ### I-03 `RESULT_MODE MERGE64=8`
 - **决定**：取空闲值 8；9..15 保留。
 - **依据**：ADJ §2.4.5“MERGE64=8（或 D0 指定空闲值）”；现状 0..7 已
-  用（`uisa_spec.py RESULT_MODE`）。`.w` 与 W32 的组合问题另立 STOP-S3。
+  用（`uisa_spec.py RESULT_MODE`）。`.w` 与 W32 的组合问题已由 round-2
+  裁决以 `MERGE_W32=9` 显式解决（§5；现 §6.5/§7.13）。
 
 ### I-04 attributes 位与布局
 - **决定**：`[12]=PREDICATED, [13]=BE, [14]=SO, [15]=reserved(0)`；
@@ -149,7 +150,8 @@
   “`COMMIT_SERIAL` 仅在需要时用于 fence/ifence/syscall/ebreak 等
   （D4 映射表决定 serial_before/after 位）”。D0 解释为 commit_kind
   保持 GROUP、serial_before/after 承载序列化（避免 fence bundle 失去
-  GROUP 原子边界）。**待 oracle 确认**（见 OQ-7；不阻塞 D1–D3）。
+  GROUP 原子边界）。**round-2 OQ-7 已确认**（§5；契约 §6.9 已去除
+  待确认标记）。
 
 ### I-12 DLC 多违规优先级 = `decoder.py` 实现检查顺序
 - **决定**：冻结 `decoder.py` 的检查顺序为 RTL 优先级（契约 §4.7 列出
@@ -186,43 +188,43 @@
   - `.be→attr[13]`、`.so→attr[14]`、`.aq→attr[4]`、`.rl→attr[5]`，
     全 piece 复制；`.so` 不追加 fence；
   - AMO FN 复用既有 9 个 INT_ALU FN（SWAP/ADD/AND/OR/XOR/MIN/MAX/
-    MINU/MAXU）；3 piece 顺序 LD_AMO→ALU→ST_AMO；shared fence ≤2/
-    bundle（首/尾）。
+    MINU/MAXU）；原 3 piece 顺序 + shared fence 已由 round-2 改为
+    **4 piece（load-old→ALU-new→store-new→MOV rd=old）+ 0 fence**（见 §5）。
 - **依据**：ADJ §2.4.4 判别表、§3.1/§3.2/§3.6/§3.7/§5、§6 映射目标
   与 SPEC §16.4；未定默认值属字段放置/平凡默认，不改变语义。
 
-### I-14 AMO shared fence 语义与属性并存的解释
-- **决定**：aq/rl 属性保留在所有 piece（不因加 fence 删除）；若 C910
-  需旧式 fence，D4 每 bundle 至多一前一后各 1 个 shared `BARRIER/
-  FENCE`（“更强排序”），总数从 13×5=65 降至 13×3+2=41。
-- **依据**：ADJ §2.2 明文优先共享/合并（每 bundle 至多一对首尾 barrier，
-  更强排序允许）或借属性由 LSU 排序；§3.1 属性传播；D4 需给出所选
-  策略与语义论证。是否 Pass6 LSU 足够（fence 数=0）由 D4/Pass6 定。
+### I-14 AMO shared fence 语义与属性并存的解释（**round-2 OQ-13 已否决/删除**）
+- **历史决定（已被推翻）**：aq/rl 属性保留在所有 piece；曾设 D4 每
+  bundle 至多一前一后各 1 个 shared `BARRIER/FENCE`（41 上界）。
+- **round-2 终裁（§5/OQ-13）**：**删除** shared 首尾 fence 机制；首/尾
+  fence 不约束 bundle 内 aq/rl 与同 bundle 其他访存顺序，语义不足；
+  D4 对 `.aq/.rl` 一律生成 **0** 个 decoder-side fence piece；属性
+  `attributes[4]/[5]` 为唯一载体并复制全部 piece；Pass6 LSU/commit
+  按属性实现每 op 排序（含 bundle 内）。显式 `fence/ifence` 仍映射
+  `BARRIER/FENCE(FENCE_I)` 不变。
 
-### I-15 DBQ 占位计费与容量
-- **决定**：record 容量 ≥4、canonical op 槽 ≥26（字面下限）；每 DBR
-  占 1 record；op 槽按 `real_op_count`（占位 0 op，但占 1 record）；
-  实现可保守 `max(N,1)`；推荐 ≥32 op 槽以覆盖 ADJ 括号场景（见
-  STOP-S5）。
-- **依据**：ADJ C10 原文“≥4 条 DBR 记录且 ≥26 个 canonical op 槽”
-  + 括号“2 个 13-op 最大 bundle 双缓冲 + 至多 4 个 1-op 小 bundle 打包”；
-  算术需 30 槽（D0 如实登记）。
+### I-15 DBQ 占位计费与容量（**round-2 S5 已更新**）
+- **历史决定（已更新）**：原取 ≥4 record/≥26 op 字面下限。
+- **round-2 终裁（§5/S5）**：下限修正为 **≥6 record 且 ≥30 canonical
+  op 槽**（覆盖 2×13+4×1=30 op / 6 record）；推荐 ≥8 record/≥32 op 槽；
+  占位 macro 占 1 record、按 0 canonical op 计（实现可 max(N,1) 保守）；
+  D2 报告 record/op 双账本。
 
-### I-16 `isa_meta` sidecar 用法
+### I-16 `isa_meta` sidecar 用法（**round-2 S6 已补齐 ref 域/生命周期**）
 - **决定**：核心记录字段/宽度冻结（契约 §6.11）；sidecar 为
   `raw_bytes[511:0]`，有效长度取核心记录 `bundle_len`，≥len 字节写 0
   于 decode（无单独 valid_len 字段）；写一次、冷读；可选/可配置冷
-  RAM；与核心记录共用同一 `isa_meta_ref`；分配/回收归 Pass4。
-- **依据**：ADJ §3.3“原始字节 sidecar ≤512 bit（含 valid_len）”与核心
-  记录已有 `bundle_len`，D0 直接复用 bundle_len 作为有效长度避免字段
-  冗余；生命周期/表深按 ADJ；缺口见 STOP-S6。
+  RAM；与核心记录共用同一 `isa_meta_ref`。
+- **round-2 S6（§5）**：`ref=0` 保留无效（RV64 兼容），有效 1..255；
+  D4/宏形成时（首个 µop 发射前）申请/分配并写核心记录+sidecar；
+  Pass4 唯一回收（commit/retire/flush）；表满反压不得重用；>255 在飞
+  宏需升版扩宽。
 
-### I-17 `PREDICATED` 与 `MERGE64` 的 `.w` 组合（阻断但记录解释边界）
-- **决定**：`.d` 谓词化 ALU → `RESULT_MODE=MERGE64` 可实施；`.w` 的
-  `MERGE64+W32` 组合**不冻结语义**，列入 STOP-S3，D4/U0 不得擅自
-  定义；契约 §7.13 明示阻断。
-- **依据**：ADJ 同时要求“假守卫 merge-preserve”与“其余 `.w` 用现有
-  W32”，而 `result_mode` 单字段 4 bit 不能兼表两义；不臆造语义。
+### I-17 `PREDICATED` 与 `.w` 结果模式（**round-2 S3 已关闭**）
+- **历史问题**：单 `result_mode` 不能兼表 MERGE64 与 W32 符号扩展。
+- **round-2 终裁（§5/S3）**：新增 `RESULT_MODE.MERGE_W32=9`；`.d`→
+  B64+MERGE64(8)；`.w`→B32+MERGE_W32(9)；非法组合 `MERGE64+B32`/
+  `MERGE_W32+B64` 断言拒绝（§6.5/§7.13）。
 
 ### I-18 `.so/.be` 与 Pass6 门
 - **决定**：decoder 仅输出属性位（+`DLC-10/16` 检查）；D4 不生成
@@ -248,10 +250,17 @@
 
 ## 2. STOP-and-report 清单（ADJ 缺口/不自洽；需 orchestrator/oracle）
 
+> **Round-2 状态（2026-12-30）**：本节 STOP-S1..S6 与 OQ-7..OQ-13 已由
+> oracle round-2 裁决（`decoder-arch-adjudication.md` §8）**全部关闭/
+> 确认**，并已回写契约 v1.1。**以下为历史记录**；最终处置、应用决定与
+> 契约回写位置见本文件 §5（Round-2 裁决应用记录）。当前**无开放 STOP
+> 项、无阻断项**。
+
+
 > 每项：证据/来源、为什么是缺口、对 lane 的影响、可选方案与建议。
 > D0 契约正文不作语义臆造，只在可写处冻结形状/字段并标注依赖。
 
-### STOP-S1（阻断：D4 完整映射）多立即数/literal 源操作数无承载
+### STOP-S1（**历史记录—round-2 CLOSED**）多立即数/literal 源操作数无承载
 
 - **事实**：
   - 冻结编码的 `o_operand_schema` 允许 ALU/shift/mul/div/cmp/sel 的
@@ -293,7 +302,7 @@
   定义）。**若 oracle 选 1，建议在契约升版把 materialization piece
   纳入 §7.2/最坏表并明确其 `fault_slot`/`group_seq` 继承与顺序。**
 
-### STOP-S2（阻断：D4 AMO/物化映射）µop 展开缺内部 scratch 寄存器载体
+### STOP-S2（**历史记录—round-2 CLOSED**）µop 展开缺内部 scratch 寄存器载体
 
 - **事实**：
   - ADJ §3.1 冻结 AMO 映射 = `LOAD/LD_AMO`（load-half）+ 既有
@@ -344,7 +353,7 @@
   Pass5 PRF 端口/容量预算；在裁决前 D4 只可完成不涉及 AMO/物化的
   映射（其余 op 均不依赖内部 temp）。
 
-### STOP-S3（阻断：`.w` 谓词化 ALU / U0）`RESULT_MODE` MERGE64 与 W32 不能同时表达
+### STOP-S3（**历史记录—round-2 CLOSED**）`.w` 谓词化 `RESULT_MODE` MERGE64 与 W32 不能同时表达
 
 - **事实**：
   - ADJ §12.1/SPEC §12.1/§6 注 2 要求谓词化 ALU 假守卫 merge-preserve
@@ -371,7 +380,7 @@
   直接）。需要 oracle 二选一并在 ADJ/§6 diff 明确；在此之前契约 §6.5/
   §7.13 标阻断，不固化 `.w` 语义。
 
-### STOP-S4（阻断条件：依赖 S1）`STORE_DATA` op_class 无 function_id 分配
+### STOP-S4（**历史记录—round-2 CLOSED（条件未触发）**）`STORE_DATA` op_class 无 function_id 分配
 
 - **事实**：
   - `uisa_spec.py` 定义 `OP_CLASS STORE_DATA=10`，但 `FN` 表中没有
@@ -391,7 +400,7 @@
 - **建议**：与 STOP-S1 一并裁决；优先用内部 temp 物化 + `STORE_ADDR/
   ST`（src2=temp）避免新增 STORE_DATA FN，但如选择拆 store 则需分配。
 
-### STOP-S5（非功能阻断，确认）DBQ op-slot 容量下限 26 vs 解释性场景 30
+### STOP-S5（**历史记录—round-2 CLOSED**）DBQ op-slot 容量下限 26 vs 解释性场景 30
 
 - **事实**：ADJ C10 “≥4 条 DBR 记录且 ≥26 个 canonical op 槽（覆盖
   2 个 13-op 最大 bundle 双缓冲 + 至多 4 个 1-op 小 bundle 打包）”。
@@ -406,7 +415,7 @@
   D0 契约采用字面下限并要求/建议 D2 实现 ≥32 op 槽 & ≥6 记录（或按
   实际预算说明）。请确认推荐值。
 
-### STOP-S6（非解码阻断，Pass4 前确认）`isa_meta_ref` 分配/表深/8-bit 宽度
+### STOP-S6（**历史记录—round-2 CLOSED**）`isa_meta_ref` 分配/表深/8-bit 宽度
 
 - **事实**：
   - ADJ §3.3 说 `isa_meta_ref[7:0]`（256 项）表深 ≥ Pass 4 Macro ROB
@@ -441,9 +450,9 @@
   header 承载约定。
 - **OQ-12**：`nop` 的 `operand_size`/`result_mode` 默认值（B8/NONE）与
   非法占位零值默认（B8/NONE、全 0）是否可被 D1/D4 golden 采纳。
-- **OQ-13**：AMO shared fence 策略（全局≤2/bundle 首尾 FENCE）是否
-  满足弱序语义（契约 I-14；ADJ §2.2 明文允许“更强排序”），以及
-  Pass6 LSU 是否直接以 aq/rl 属性完成排序（fence 数=0）。
+- **OQ-13**：AMO shared fence 策略（全局≤2/bundle 首尾 FENCE）——
+  **round-2 已否决并删除（§5）；D4 生成 0 fence piece，Pass6 按属性
+  逐 op 排序**。
 
 ---
 
@@ -458,13 +467,16 @@
 - 未 commit（遵守用户 no-commit 约束）。
 - 引用文件路径相对 `/home/yanlu/m68k-c910`；上游 commit 输入包括
   ADJ 8f2850b、encoding freeze、nwisa v0.4.3 等（见契约头部）。
-- 后续动作建议（给 orchestrator）：
-  1. 先就 STOP-S1/S2/S3（及条件 S4）取得 oracle 裁决并回写 ADJ 增补/
-     契约升版，再放行 D4 完整映射与 U0 的 `.w` 语义落地；
-  2. 放行 D1/D2(非CF)/D3 立即并行（不被 S1–S4 阻断）；
-  3. 2d-A release `uisa_spec.py` 后启动 U0（§6 diff）；
-  4. D4 独立 harness 可在 STOP 裁决前完成“未阻断 op”映射与 golden 差分，
-     并先实现 DBR 读取/发射/跨界/flush/stall 骨架。
+- 后续动作建议（给 orchestrator；**round-2 后状态**）：
+  1. ~~就 STOP-S1/S2/S3（及条件 S4）取得 oracle 裁决~~ ✅ 已完成
+     （ADJ §8；本契约 v1.1 已回写，全部 CLOSED）；
+  2. 放行 D1/D2(非CF)/D3 立即并行；D4 映射现已无阻断，可按契约
+     §7.1.2/§7.7/MERGE_W32/DBQ 6/30/isa_meta 1..255 全量实施；
+  3. 2d-A release `uisa_spec.py` 后启动 U0（§6 diff，含 SCRATCH_INT=9/
+     MERGE_W32=9）；
+  4. D4 独立 harness 按已冻结映射（含双立即数物化/AMO 4-piece/
+     p_max=4/N_max=52）实施并跑 golden 差分；
+  5. D2 若已选 DBQ 参数须满足 ≥6 record/≥30 op 槽并报告双账本。
 
 ---
 
@@ -472,3 +484,94 @@
 
 - `core/rtl/NWISA-DECODER-CONTRACT.md` — D0 冻结契约（完整边界见 §0 表）
 - `core/rtl/P2D-D0-NOTES.md` — 本过程注记（解释决定 + STOP + oracle 候选）
+
+
+---
+
+## 5. Round-2 裁决应用记录（2026-12-30 / 契约 v1.1）
+
+> 输入：`doc/arch/nwisa/decoder-arch-adjudication.md` §8（round-2 裁决
+> 补遗 + §8.5 回写清单）。本 lane 仅更新本文件与
+> `core/rtl/NWISA-DECODER-CONTRACT.md`（契约升 v1.1），未改其他文件、
+> 未 commit。
+
+### 5.1 已应用裁决与契约回写位置（全部 CLOSED/APPLIED）
+
+| 项 | 裁决应用 | 契约章节 |
+|---|---|---|
+| STOP-S1 | **CLOSED**：双立即数源采用物化裂化——操作数序在前者留 `imm`（INLINE）、后者物化进 `SCRATCH_INT`（紧邻消费者前的 `INT_ALU/ADD` piece，字段精确按 §8.1/§8.2.3）；不新增 `imm2`；D3 仍解全操作数到 COR，变化只在 D4；`p_max=4`、`N_max=52` | §6.1 XIX/XX、§6.4、§7.1.2、§7.2、§7.9、§7.14、§7.15 |
+| STOP-S2 | **CLOSED**：新增 `REG_CLASS=SCRATCH_INT=9`（无架构索引、bundle-local 唯一 idx、write-once、无架构可见性/checkpoint/异常保存/无二进制编码对应；与 TEMP_INT 并置物理 temp 池；`pred_*` 不用）；`TEMP_INT`/@n 0..15 语义不动；AMO 改 **4 piece**（load-old→ALU-new→store-new→MOV rd=old，COPY LAST，别名/rd=r0 安全）；逻辑 uop 仍 202 bit；`N_max=13×4=52` | §6.1 XIX、§6.4、§6.13、§6.14、§7.1.1、§7.7、§7.15 |
+| STOP-S3 | **CLOSED**：`RESULT_MODE.MERGE_W32=9` 显式组合；`.d`→B64+MERGE64(8)；`.w`→B32+MERGE_W32(9)；非法组合 `MERGE64+B32`/`MERGE_W32+B64` 断言/golden 拒绝 | §6.1 V、§6.5、§6.13、§6.14、§7.1.5、§7.13 |
+| STOP-S4 | **CLOSED（条件未触发）**：不分配 `STORE_DATA` FN；op_class 10 保留 reserved-no-FN、NWISA v1 不使用；store 双立即数走 S1 物化 + 既有 `STORE_ADDR/ST`（`src2=SCRATCH`、`imm=offset`） | §6.1 X/XX、§6.7、§7.2、§7.9 |
+| STOP-S5 | **CLOSED**：DBQ 下限改 **≥6 record 且 ≥30 canonical op 槽**（覆盖 2×13+4×1=30 op / 6 record；推荐 ≥8/≥32）；占位 macro 占 1 record、按 0 canonical op 计（可 `max(N,1)` 保守）；D2 报告 record/op 双账本 | §5.1 |
+| STOP-S6 | **CLOSED**：`isa_meta_ref=0` 保留无效（RV64 兼容）；有效 1..255；D4/宏形成时（首个 µop 发射前）申请/写核心记录+sidecar；Pass4 唯一回收（commit/retire/flush）；表满反压不得重用；>255 在飞宏需升版扩宽 | §6.1 XV、§6.11、§11 R13 |
+| OQ-7 | **APPLIED**：commit_kind 全 NWISA GROUP；serial_before/after 表达序列化；含合法 fence/ifence/syscall/ebreak 默认 1/1，否则 0；SERIAL/NORMAL 不用；.so 不生成 fence | §6.1 XI、§6.9、§7.1.5/7、§11 R14 |
+| OQ-8 | **APPLIED**：`bf_fetch_exc_vec` 采用 `EXC_CLASS` 1/2/3；不携带 C910 4-bit 原始向量；D2/Pass3/7 负责 cause↔EXC_CLASS/CSR 映射 | §2.5、§11 R15 |
+| OQ-9 | **APPLIED**：syscall/ebreak decoder 期 exception=NONE/0；运行时陷入由 SYSTEM/Pass7 触发；`isa_meta.trap_present=1`/`control_flow_kind=TRAP` 提供返回点元数据；Pass4 不混淆 | §7.1.5、§7.11、§6.11 |
+| OQ-10 | **APPLIED**：多违规 rule_id 优先级以 `decoder.py` raise 顺序为唯一 gate 权威（不改 decoder.py）；D1 实算期望、D3 同序实现 | §4.7、§9.1/9.3、§11 R16 |
+| OQ-11 | **APPLIED**：`bf_len_bytes=0` 双特例（DLC-01 frame、fetch-exc header 未知）；redirect 非 4B 对齐→len=0+FETCH_MISALIGNED 并 halt；decoder 不消费 `bf_redirect_*`、只由 flush 清状态；redirect 需伴随 flush | §2.4、§2.6、§11 R15 |
+| OQ-12 | **APPLIED**：nop 默认 B8/NONE/imm=0/NONE/src,dst,pred invalid；非法/取指占位全零默认（B8/NONE, attrs=0, fault_slot=0, SEQ, first=last=1, group_seq=0, macro_ref=0, GROUP, inst_len=bf_len/0） | §4.5、§7.2、§7.11 |
+| OQ-13 | **APPLIED（否决原机制）**：**删除** shared 首尾 fence 机制（§7.7、§7.1.4、§7.15、§11 I-14 相关表述）；`.aq/.rl` 仅由 `attributes[4]/[5]` 承载并复制全部 piece；D4 生成 **0** 个 aq/rl fence piece；Pass6 LSU/commit 按属性实现每 op 排序（含 bundle 内）；显式 `fence/ifence` 仍 `BARRIER/FENCE(FENCE_I)` 1 piece 不变；将来旧式 fence 回退须按每 memory-op 边界并另行 oracle 批准 | §7.1.4、§7.7、§7.11、§7.15、§11 |
+
+### 5.2 应用期间的解释/措辞决定（本 lane 作出，供 orchestrator复核）
+
+1. **I-21（已关闭项措辞）**：契约正文对原 `[STOP-Sn]` 标记统一改为
+   `[R2-Sn]`/“round-2 …”并保留历史追溯（§12 关闭索引 + §11 Risks 表格
+   CLOSED 标注）；**不删除历史来源**但明确“无开放阻断项”。本文件 §2 以
+   横幅标注历史记录。属文档编辑决定，非语义变更。
+2. **I-22（AMO 4-piece 中 `MOV rd=old` 的 `rd=r0`）**：按裁决 §8.2.4
+   “rd=r0 ⇒ `dst.vld=0`，仍发此 piece 保持 4-piece 统一”——契约 §7.7
+   物理仍发 piece 但 `dst.vld=0`；不折叠掉 piece（保持 N 上界与
+   fault_slot/piece 形状统一）。
+3. **I-23（`st`/`stx` 物化顺序与操作数序）**：严格按 §8.2.3：`st`
+   `imm` 恒为 offset（不参与“前者/后者”双立即数排序；rt 立即数单独
+   物化到 SCRATCH，前置 ADD piece）；`stx` `imm=0/NONE`，rt 立即数同样
+   物化。`st` 的 rt 与 offset 同时立即数时**不会**出现“两个 imm 争用”：
+   offset 占 imm、rt 物化；契约 §7.2/§7.9 已明确。
+4. **I-24（D-half 单立即数情形）**：按 §8.2.3“单立即数源沿用单 imm 规则、
+   不物化”；D-half 双立即数按 B 前者入 imm / C 后者物化（§7.14）；D 立即
+   数若只一个则仅该源 `vld=0`；`not` 单源不物化。属对 §8.2.3 条款在
+   D-half 的直接套用（裁决明文给出 B/C 前者/后者，无歧义）。
+5. **I-25（`imm` 唯一源判别与 `st/stx`）**：契约 §7.1.2/§7.9 明确
+   “base_imm 内存 op `imm`=offset（不按 vld=0 判别）；indexed 内存 op
+   `imm=NONE`；双源 op 物化后 `imm` 对应唯一 vld=0 可立即数源位置”；
+   执行侧无新字段。属对 §8.2.3“执行侧判别不引入新字段”的落地措辞。
+6. **I-26（SCRATCH idx 编号）**：契约采用裁决建议“bundle-local 唯一
+   idx、建议按定义顺序 0..N_scratch-1；最坏 13 AMO×2=26<64”；Pass5
+   不得把 SCRATCH idx 当架构索引或与用户 @n 0..15 混用；物理 temp 池
+   推荐按裁决可配 ≥96（原 64–96 上调）。契约标记为裁决实施自由
+   （`[D0-FREE]` 级别细节）由 D4/Pass5 报告。
+7. **I-27（`isa_meta_ref` 分配“宏形成时”定义）**：契约将“宏形成时”
+   落地为“该 bundle 首个 µop 发射之前”；即 D4 在开始发射/展开前申请
+   并写核心记录+sidecar（DBR 已确定宏内容，可在发射前完成）；表满时
+   D4 停发/反压（**不得**重用未释放 ref）。属对 §8.1 S6 的操作化措辞。
+8. **I-28（`MERGE_W32` 非法组合的校验层）**：契约把非法组合断言落在
+   D3/D4/D1/U0 的 golden/断言/覆盖器（编码/映射表为准）；decoder RTL
+   本身不产生该组合（映射层生成），故为映射/生成器断言而非 DLC。属
+   执行落点选择，不改语义。
+9. **I-29（OQ-13 删除范围）**：删除契约中所有“shared 首尾 fence”机制
+   及 §7.15 的 fence 项/41→52 重算；保留“显式 fence/ifence 映射
+   BARRIER/FENCE”不动；并在 §7.15 保留“未来旧式 fence 回退若需须另行
+   oracle 批准”的说明（裁决明文）。属裁决应用/文本对齐。
+10. **I-30（§12 结构）**：原“STOP 阻断索引”改为“Round-2 关闭索引 +
+    OQ-7..13 确认/否决表”，保留可追溯性并明确无开放项。
+
+### 5.3 残余 oracle 问题
+
+- **无**。round-2 §8 已裁决 S1–S6 与 OQ-7–OQ-13；本 lane 应用时未发现
+  新的语义/编码歧义。上述 §5.2 I-21..I-30 全属文档/操作化措辞决定，
+  可按契约现有自洽解释执行；如 orchestrator 需要，仅需 confirm 措辞
+  （非阻塞）。
+- 后续实施 lane 提示：U0 必须固化 `REG_CLASS.SCRATCH_INT=9` 与
+  `RESULT_MODE.MERGE_W32=9`；D1 golden 映射模型纳入 SCRATCH/物化
+  piece/4-piece AMO/MERGE_W32 期望；D4 展开矩阵与最坏表更新为
+  `p_max=4`/`N_max=52`；D2 若已选 DBQ 参数须满足 ≥6 record/≥30 op 槽
+  并报告 record/op 双账本。
+
+### 5.4 Round-2 自检（本 lane）
+
+- 契约中无作为“开放”呈现的 STOP 项（原 `[STOP-Sn]` 仅历史/关闭语境）；
+  §12 全部 CLOSED/APPLIED；§11 R8/R9/R10/R11/R12/R13/R24 已更新。
+- 展开上限数字一致：`p_max=4`、`N_max=13×4=52`（§5.1/§7.15/§11 R24）。
+- 无 dangling “shared fence” 机制残留（仅历史“已删除/否决”说明）。
+- 无 commit；仅修改本文件与契约文件。
