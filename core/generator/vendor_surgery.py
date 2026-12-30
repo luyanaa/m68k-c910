@@ -359,6 +359,14 @@ ALL_VENDOR_FILES = [
     "ct_idu_top.v",
 ]
 
+# Union of every file that carries any generated block family (Pass 2a BIQ +
+# Pass 2b AIQ0/AIQ1 + Pass 2c LSIQ).  `--check`/`--emit` queue=all uses this
+# final post-P2C application state.
+ALL_GENERATED_FILES = ALL_VENDOR_FILES + [
+    "ct_idu_is_lsiq.v",
+    "ct_idu_is_lsiq_entry.v",
+]
+
 
 @dataclass
 class Site:
@@ -4365,8 +4373,8 @@ def _top_sites(markers: bool = True) -> list[Site]:
 # Combined final-state builders (BIQ reproduction + applied Pass 2b state)
 # ---------------------------------------------------------------------------
 
-def build_all_sites(markers: bool = True) -> dict[str, list[Site]]:
-    """Return the final committed-state site table per vendor filename."""
+def build_legacy_sites(markers: bool = True) -> dict[str, list[Site]]:
+    """Return the Pass 2a/2b legacy site table per vendor filename."""
     p2b_markers = markers
     return {
         "ct_idu_is_dp.v":
@@ -4617,7 +4625,7 @@ def run_check_all(baseline_ref: str, baseline_dir: Path | None,
                   target_dir: Path, markers: bool) -> int:
     drift = False
     site_map = build_all_sites(markers)
-    for fname in ALL_VENDOR_FILES:
+    for fname in ALL_GENERATED_FILES:
         rel = str(VENDOR_REL_DIR / fname)
         base_text = load_baseline(rel, baseline_ref, baseline_dir)
         try:
@@ -4652,7 +4660,7 @@ def run_check_all(baseline_ref: str, baseline_dir: Path | None,
 def run_emit_all(baseline_ref: str, baseline_dir: Path | None,
                  out_dir: Path | None, markers: bool) -> int:
     site_map = build_all_sites(markers)
-    for fname in ALL_VENDOR_FILES:
+    for fname in ALL_GENERATED_FILES:
         rel = str(VENDOR_REL_DIR / fname)
         base_text = load_baseline(rel, baseline_ref, baseline_dir)
         try:
@@ -4686,8 +4694,8 @@ LSIQ_GEN_FILES = [
 
 
 def build_lsiq_final_sites(markers: bool = True) -> dict[str, list[Site]]:
-    """Final-state site table for the LSIQ (Pass 2c) generated tree."""
-    base = build_all_sites(markers)
+    """Final post-P2C site table: legacy P2A/P2B + P2C LSIQ families."""
+    base = build_legacy_sites(markers)
     lsiq = QUEUE_SPECS["lsiq"]
     return {
         "ct_idu_is_dp.v": base["ct_idu_is_dp.v"] + _lsiq_dp_sites(lsiq, markers),
@@ -4696,7 +4704,17 @@ def build_lsiq_final_sites(markers: bool = True) -> dict[str, list[Site]]:
         "ct_idu_is_lsiq_entry.v": _lsiq_entry_sites(lsiq, markers),
         "ct_idu_rf_dp.v": base["ct_idu_rf_dp.v"] + _lsiq_rf_dp_sites(lsiq, markers),
         "ct_idu_top.v": base["ct_idu_top.v"] + _lsiq_top_sites(markers),
+        # Legacy-only queue files (AIQ0/AIQ1) must stay free of P2C blocks.
+        "ct_idu_is_aiq0.v": base["ct_idu_is_aiq0.v"],
+        "ct_idu_is_aiq0_entry.v": base["ct_idu_is_aiq0_entry.v"],
+        "ct_idu_is_aiq1.v": base["ct_idu_is_aiq1.v"],
+        "ct_idu_is_aiq1_entry.v": base["ct_idu_is_aiq1_entry.v"],
     }
+
+
+def build_all_sites(markers: bool = True) -> dict[str, list[Site]]:
+    """Union of ALL generated block families ever emitted (P2A + P2B + P2C)."""
+    return build_lsiq_final_sites(markers)
 
 
 def generate_lsiq_all(sp: QueueSpec, baseline_ref: str,
