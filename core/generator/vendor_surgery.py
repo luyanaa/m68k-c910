@@ -94,6 +94,44 @@ class IssuePortSpec:
 
 
 @dataclass(frozen=True)
+class StagingPipeSpec:
+    """One RF staging pipe fed by an LSIQ issue port (Pass 2c)."""
+    key: str                    # "pipe3" / "pipe4"
+    pipe_idx: int               # 3 / 4
+    clk: str                    # rf_pipe3_clk / rf_pipe4_clk
+    data_enable: str            # lsiq_xx_pipe3_issue_en / pipe4
+    read_src: str               # lsiq_dp_pipe3_issue_read_p2c / pipe4
+    payload_reg: str            # rf_pipe3_p2c / rf_pipe4_p2c
+    inst_vld_strobe: str        # ctrl_rf_pipe3_inst_vld / pipe4
+
+
+@dataclass(frozen=True)
+class CreatePortSpec:
+    """One LSIQ create port 4->2 selector with an explicit slot map."""
+    key: str                    # "create0" / "create1"
+    sel_signal: str             # ctrl_dp_is_dis_lsiq_create0_sel
+    gateclk_en: str             # ctrl_lsiq_create0_gateclk_en
+    # Map selector value -> source inst slot; None means invalid (default x).
+    sel_map: tuple[tuple[int, int | None], ...]
+
+
+@dataclass(frozen=True)
+class OverrideRule:
+    """Switch mux conditional override rule (Pass 2c §8b SC fields)."""
+    predicate: str              # legacy-domain predicate expression
+    legacy_when_true: bool = True
+
+
+@dataclass(frozen=True)
+class DecodedFieldSpec:
+    """One decoded output field of an LSIQ RF pipe (Pass 2c field table)."""
+    field: str
+    width: int
+    legacy_expr: str            # legacy decoder wire base name
+    override: OverrideRule | None = None
+
+
+@dataclass(frozen=True)
 class QueueSpec:
     key: str
     prefix: str
@@ -114,6 +152,16 @@ class QueueSpec:
     issue_ports: tuple[IssuePortSpec, ...] = ()
     # Pass 2c: extra flush terms (e.g. rtu_yy_xx_flush) for generated clears.
     flush_extra: tuple[str, ...] = ()
+    # Pass 2c: dual RF staging pipes fed by the issue ports.
+    staging_pipes: tuple[StagingPipeSpec, ...] = ()
+    # Pass 2c: per-create-port selector mapping (create1 sel0 invalid).
+    create_ports: tuple[CreatePortSpec, ...] = ()
+    # Pass 2c: field-table driven decoded output wraps (pipe index -> fields).
+    decoded_fields: dict[int, tuple[DecodedFieldSpec, ...]] = field(
+        default_factory=dict
+    )
+    # Pass 2c: source signal for the shared create0-only bypass payload.
+    bypass_source: str | None = None
 
 
 BIQ_FILES = {
@@ -217,6 +265,82 @@ QUEUE_SPECS: dict[str, QueueSpec] = {
             ),
         ),
         flush_extra=("rtu_yy_xx_flush",),
+        staging_pipes=(
+            StagingPipeSpec(
+                key="pipe3",
+                pipe_idx=3,
+                clk="rf_pipe3_clk",
+                data_enable="lsiq_xx_pipe3_issue_en",
+                read_src="lsiq_dp_pipe3_issue_read_p2c",
+                payload_reg="rf_pipe3_p2c",
+                inst_vld_strobe="ctrl_rf_pipe3_inst_vld",
+            ),
+            StagingPipeSpec(
+                key="pipe4",
+                pipe_idx=4,
+                clk="rf_pipe4_clk",
+                data_enable="lsiq_xx_pipe4_issue_en",
+                read_src="lsiq_dp_pipe4_issue_read_p2c",
+                payload_reg="rf_pipe4_p2c",
+                inst_vld_strobe="ctrl_rf_pipe4_inst_vld",
+            ),
+        ),
+        create_ports=(
+            CreatePortSpec(
+                key="create0",
+                sel_signal="ctrl_dp_is_dis_lsiq_create0_sel",
+                gateclk_en="ctrl_lsiq_create0_gateclk_en",
+                sel_map=((0, 0), (1, 1), (2, 2), (3, 3)),
+            ),
+            CreatePortSpec(
+                key="create1",
+                sel_signal="ctrl_dp_is_dis_lsiq_create1_sel",
+                gateclk_en="ctrl_lsiq_create1_gateclk_en",
+                sel_map=((0, None), (1, 1), (2, 2), (3, 3)),
+            ),
+        ),
+        decoded_fields={
+            3: (
+                DecodedFieldSpec("atomic", 1, "pipe3_decd_atomic"),
+                DecodedFieldSpec("sign_extend", 1, "pipe3_decd_sign_extend"),
+                DecodedFieldSpec("inst_type", 2, "pipe3_decd_inst_type"),
+                DecodedFieldSpec("inst_size", 2, "pipe3_decd_inst_size"),
+                DecodedFieldSpec("inst_fls", 1, "pipe3_decd_inst_fls"),
+                DecodedFieldSpec("lsfifo", 1, "pipe3_decd_lsfifo"),
+                DecodedFieldSpec("off_0_extend", 1, "pipe3_decd_off_0_extend"),
+                DecodedFieldSpec("inst_ldr", 1, "pipe3_decd_inst_ldr"),
+                DecodedFieldSpec("offset", 12, "pipe3_decd_offset"),
+                DecodedFieldSpec("offset_plus", 13, "pipe3_decd_offset_plus"),
+                DecodedFieldSpec("shift", 4, "pipe3_decd_shift"),
+            ),
+            4: (
+                DecodedFieldSpec("atomic", 1, "pipe4_decd_atomic"),
+                DecodedFieldSpec("st", 1, "pipe4_decd_st"),
+                DecodedFieldSpec("inst_type", 2, "pipe4_decd_inst_type"),
+                DecodedFieldSpec("inst_size", 2, "pipe4_decd_inst_size"),
+                DecodedFieldSpec("fence_mode", 4, "pipe4_decd_fence_mode",
+                                 OverrideRule("pipe4_decd_atomic && "
+                                              "(pipe4_decd_inst_type == 2'b01)")),
+                DecodedFieldSpec("icc", 1, "pipe4_decd_icc",
+                                 OverrideRule("pipe4_decd_atomic && "
+                                              "(pipe4_decd_inst_type == 2'b01)")),
+                DecodedFieldSpec("inst_flush", 1, "pipe4_decd_inst_flush"),
+                DecodedFieldSpec("inst_mode", 2, "pipe4_decd_inst_mode",
+                                 OverrideRule("pipe4_decd_atomic && "
+                                              "(pipe4_decd_inst_type == 2'b01)")),
+                DecodedFieldSpec("inst_share", 1, "pipe4_decd_inst_share"),
+                DecodedFieldSpec("mmu_req", 1, "pipe4_decd_mmu_req"),
+                DecodedFieldSpec("inst_fls", 1, "pipe4_decd_inst_fls"),
+                DecodedFieldSpec("inst_str", 1, "pipe4_decd_inst_str"),
+                DecodedFieldSpec("lsfifo", 1, "pipe4_decd_lsfifo"),
+                DecodedFieldSpec("off_0_extend", 1, "pipe4_decd_off_0_extend"),
+                DecodedFieldSpec("offset", 12, "pipe4_decd_offset"),
+                DecodedFieldSpec("offset_plus", 13, "pipe4_decd_offset_plus"),
+                DecodedFieldSpec("shift", 4, "pipe4_decd_shift"),
+                DecodedFieldSpec("sync_fence", 1, "pipe4_decd_sync_fence"),
+            ),
+        },
+        bypass_source="is_lsiq_create0_p2c",
     ),
 }
 
@@ -311,6 +435,23 @@ def wrap_p2b(body: Sequence[str], markers: bool, site_name: str) -> list[str]:
 
 def wrap_p2c(body: Sequence[str], markers: bool, site_name: str) -> list[str]:
     return wrap_ifdef(body, markers, site_name, guard="UISA_P2C")
+
+
+def _ifdef_else_block_p2c(new_body: Sequence[str], legacy_lines: Sequence[str],
+                          markers: bool, site_name: str) -> list[str]:
+    out = ["`ifdef UISA_P2C"]
+    if markers:
+        out.append(
+            "// DO-NOT-EDIT: generated by core/generator/vendor_surgery.py "
+            f"site={site_name}"
+        )
+    out.extend(new_body)
+    if markers:
+        out.append(f"// END-DO-NOT-EDIT site={site_name}")
+    out.append("`else")
+    out.extend(legacy_lines)
+    out.append("`endif")
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -2563,33 +2704,252 @@ def _rf_dp_aiq_sites(sp: QueueSpec, markers: bool) -> list[Site]:
     return sites
 
 
+
 # ---------------------------------------------------------------------------
-# Pass 2c LSIQ generator feasibility proof-of-concept
+# Pass 2c LSIQ full transport generation (all nine capabilities)
 # ---------------------------------------------------------------------------
 
-def _lsiq_issue_mux_poc_sites(sp: QueueSpec, markers: bool) -> list[Site]:
-    """Proof-of-concept slice for the most novel Pass 2c capability:
-    a single 12-entry queue with TWO independent 12:1 issue read muxes
-    (pipe3 load / pipe4 store+bar), parameterized generically over
-    ``QueueSpec.issue_ports``.
+def _lsiq_scoped(port: IssuePortSpec, suffix: str) -> str:
+    return f"uisa_p2c_lsiq_{suffix}_{port.key}"
 
-    Only the ct_idu_is_lsiq.v read-mux/bypass/assertion slice is emitted.  It is
-    a structurally self-contained demonstration that anchor matching, selector
-    parameterization and per-port assertion generation work on the vendored
-    LSIQ file without touching any committed Pass 2a/2b site table.
-    """
-    assert sp.key == "lsiq", "LSIQ PoC sites are only defined for the lsiq spec"
+
+def _frange(width: int) -> str:
+    return "" if width == 1 else f"[{width - 1}:0]"
+
+
+def _with_range(name: str, width: int) -> str:
+    return f"{name}{_frange(width)}"
+
+
+_LSIQ_ENTRY_CNT_PORTS = (
+    "uisa_p2c_lsiq_entry_cnt_o",
+    "uisa_p2c_lsiq_entry_err_o",
+    "uisa_p2c_lsiq_freeze_cnt_o",
+    "uisa_p2c_lsiq_freeze_err_o",
+    "uisa_p2c_lsiq_stable_cnt_o",
+    "uisa_p2c_lsiq_stable_err_o",
+)
+
+
+def _lsiq_entry_sites(sp: QueueSpec, markers: bool) -> list[Site]:
+    """ct_idu_is_lsiq_entry.v: 84-bit sibling payload write/read, lsu_frz_clr
+    export, create/stability/freeze pairing assertions."""
+    assert sp.key == "lsiq"
+    w = sp.width
+    wl = sp.width_last
+    sites: list[Site] = []
+
+    ports_block = ["  x_create_p2c,", "  x_read_p2c,", "  x_lsu_frz_clr,"]
+    ports_block += [f"  {n}," for n in _LSIQ_ENTRY_CNT_PORTS]
+    sites.append(Site(
+        name="lsiq.entry.port_list",
+        role="entry",
+        anchor=["  x_rdy,", "  x_rdy_clr,", "  x_read_data,"],
+        action="replace",
+        new_lines=[],
+        replace_with=["  x_rdy,", "  x_rdy_clr,", "  x_read_data,"]
+        + wrap_p2c(ports_block, markers, "lsiq.entry.port_list"),
+    ))
+
+    sites.append(Site(
+        name="lsiq.entry.inputs",
+        role="entry",
+        anchor=["input   [162:0]  x_create_data;"],
+        action="after",
+        new_lines=wrap_p2c([
+            decl("input", _rng(wl), "x_create_p2c", 57),
+        ], markers, "lsiq.entry.inputs"),
+    ))
+
+    out_body = [
+        decl("output", _rng(wl), "x_read_p2c", 57),
+        decl("output", "", "x_lsu_frz_clr", 57),
+    ]
+    out_body += [decl("output", "[31 :0]", n, 57)
+                 for n in _LSIQ_ENTRY_CNT_PORTS]
+    sites.append(Site(
+        name="lsiq.entry.outputs",
+        role="entry",
+        anchor=["output  [162:0]  x_read_data;"],
+        action="after",
+        new_lines=wrap_p2c(out_body, markers, "lsiq.entry.outputs"),
+    ))
+
+    reg_body = [
+        decl("reg", _rng(wl), "p2c", 57),
+        decl("reg", _rng(wl), "uisa_p2c_lsiq_entry_prev_p2c", 57),
+        decl("reg", "", "uisa_p2c_lsiq_entry_prev_en", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_entry_err", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_entry_count", 57),
+        decl("reg", _rng(wl), "uisa_p2c_lsiq_stable_prev_p2c", 57),
+        decl("reg", "", "uisa_p2c_lsiq_stable_prev_hold", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_stable_err", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_stable_count", 57),
+        decl("reg", _rng(wl), "uisa_p2c_lsiq_freeze_prev_p2c", 57),
+        decl("reg", "", "uisa_p2c_lsiq_freeze_prev_hold", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_freeze_err", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_freeze_count", 57),
+    ]
+    sites.append(Site(
+        name="lsiq.entry.regs",
+        role="entry",
+        anchor=["reg     [31 :0]  opcode;"],
+        action="after",
+        new_lines=wrap_p2c(reg_body, markers, "lsiq.entry.regs"),
+    ))
+
+    staging_body = [
+        "// Pass 2c B1: sibling 84-bit canonical payload register with identical",
+        "// create_clk / x_create_dp_en qualification as opcode; flush clears",
+        "// valid only (data holds).",
+        "always @(posedge create_clk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b)",
+        f"    p2c[{wl}:0]       <= {w}'b0;",
+        "  else if(x_create_dp_en)",
+        f"    p2c[{wl}:0]       <= x_create_p2c[{wl}:0];",
+        "  else",
+        f"    p2c[{wl}:0]       <= p2c[{wl}:0];",
+        "end",
+    ]
+    sites.append(Site(
+        name="lsiq.entry.staging",
+        role="entry",
+        anchor=["//rename for read output"],
+        action="before",
+        new_lines=wrap_p2c(staging_body, markers, "lsiq.entry.staging") + [""],
+    ))
+
+    body = [
+        f"assign x_read_p2c[{wl}:0] = p2c[{wl}:0];",
+        "assign x_lsu_frz_clr = lsu_frz_clr;",
+        "",
+        "//----------------------------------------------------------",
+        "//  U2 pairing assertion: queue=lsiq site=entry",
+        "//  payload captured on exactly the opcode x_create_dp_en enable",
+        "//----------------------------------------------------------",
+        "always @(posedge forever_cpuclk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b) begin",
+        "    uisa_p2c_lsiq_entry_prev_en     <= 1'b0;",
+        f"    uisa_p2c_lsiq_entry_prev_p2c    <= {w}'b0;",
+        "    uisa_p2c_lsiq_entry_err[31:0]   <= 32'b0;",
+        "    uisa_p2c_lsiq_entry_count[31:0] <= 32'b0;",
+        "  end",
+        "  else begin",
+        "    if(uisa_p2c_lsiq_entry_prev_en",
+        f"       && (p2c[{wl}:0] !== uisa_p2c_lsiq_entry_prev_p2c[{wl}:0])) begin",
+        "      uisa_p2c_lsiq_entry_err[31:0] <= uisa_p2c_lsiq_entry_err[31:0] + 32'b1;",
+        "      if(uisa_p2c_lsiq_entry_err[31:0] < 32'd64)",
+        '        $display("UISA_P2CPAIR VIOLATION queue=lsiq site=entry errors=%0d got=%h exp=%h",',
+        f"                 uisa_p2c_lsiq_entry_err[31:0], p2c[{wl}:0],",
+        f"                 uisa_p2c_lsiq_entry_prev_p2c[{wl}:0]);",
+        "    end",
+        "    else",
+        "      uisa_p2c_lsiq_entry_err[31:0] <= uisa_p2c_lsiq_entry_err[31:0];",
+        "    uisa_p2c_lsiq_entry_prev_en  <= x_create_dp_en;",
+        f"    uisa_p2c_lsiq_entry_prev_p2c <= x_create_p2c[{wl}:0];",
+        "    if(x_create_dp_en)",
+        "      uisa_p2c_lsiq_entry_count[31:0] <= uisa_p2c_lsiq_entry_count[31:0] + 32'b1;",
+        "    else",
+        "      uisa_p2c_lsiq_entry_count[31:0] <= uisa_p2c_lsiq_entry_count[31:0];",
+        "  end",
+        "end",
+        "",
+        "//----------------------------------------------------------",
+        "//  U2 pairing assertion: queue=lsiq site=stable",
+        "//  payload stable while vld && !x_create_dp_en",
+        "//----------------------------------------------------------",
+        "always @(posedge forever_cpuclk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b) begin",
+        "    uisa_p2c_lsiq_stable_prev_hold <= 1'b0;",
+        f"    uisa_p2c_lsiq_stable_prev_p2c  <= {w}'b0;",
+        "    uisa_p2c_lsiq_stable_err[31:0] <= 32'b0;",
+        "    uisa_p2c_lsiq_stable_count[31:0] <= 32'b0;",
+        "  end",
+        "  else begin",
+        "    if(uisa_p2c_lsiq_stable_prev_hold",
+        f"       && (p2c[{wl}:0] !== uisa_p2c_lsiq_stable_prev_p2c[{wl}:0])) begin",
+        "      uisa_p2c_lsiq_stable_err[31:0] <= uisa_p2c_lsiq_stable_err[31:0] + 32'b1;",
+        "      if(uisa_p2c_lsiq_stable_err[31:0] < 32'd64)",
+        '        $display("UISA_P2CPAIR VIOLATION queue=lsiq site=stable errors=%0d got=%h exp=%h",',
+        f"                 uisa_p2c_lsiq_stable_err[31:0], p2c[{wl}:0],",
+        f"                 uisa_p2c_lsiq_stable_prev_p2c[{wl}:0]);",
+        "    end",
+        "    else",
+        "      uisa_p2c_lsiq_stable_err[31:0] <= uisa_p2c_lsiq_stable_err[31:0];",
+        "    uisa_p2c_lsiq_stable_prev_hold <= vld && !x_create_dp_en;",
+        f"    uisa_p2c_lsiq_stable_prev_p2c  <= p2c[{wl}:0];",
+        "    if(vld && !x_create_dp_en)",
+        "      uisa_p2c_lsiq_stable_count[31:0] <= uisa_p2c_lsiq_stable_count[31:0] + 32'b1;",
+        "    else",
+        "      uisa_p2c_lsiq_stable_count[31:0] <= uisa_p2c_lsiq_stable_count[31:0];",
+        "  end",
+        "end",
+        "",
+        "//----------------------------------------------------------",
+        "//  U2 pairing assertion: queue=lsiq site=freeze",
+        "//  read payload stable while frozen (no create / frz_clr / lsu_frz_clr)",
+        "//----------------------------------------------------------",
+        "always @(posedge forever_cpuclk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b) begin",
+        "    uisa_p2c_lsiq_freeze_prev_hold <= 1'b0;",
+        f"    uisa_p2c_lsiq_freeze_prev_p2c  <= {w}'b0;",
+        "    uisa_p2c_lsiq_freeze_err[31:0] <= 32'b0;",
+        "    uisa_p2c_lsiq_freeze_count[31:0] <= 32'b0;",
+        "  end",
+        "  else begin",
+        "    if(uisa_p2c_lsiq_freeze_prev_hold",
+        f"       && (p2c[{wl}:0] !== uisa_p2c_lsiq_freeze_prev_p2c[{wl}:0])) begin",
+        "      uisa_p2c_lsiq_freeze_err[31:0] <= uisa_p2c_lsiq_freeze_err[31:0] + 32'b1;",
+        "      if(uisa_p2c_lsiq_freeze_err[31:0] < 32'd64)",
+        '        $display("UISA_P2CPAIR VIOLATION queue=lsiq site=freeze errors=%0d got=%h exp=%h",',
+        f"                 uisa_p2c_lsiq_freeze_err[31:0], p2c[{wl}:0],",
+        f"                 uisa_p2c_lsiq_freeze_prev_p2c[{wl}:0]);",
+        "    end",
+        "    else",
+        "      uisa_p2c_lsiq_freeze_err[31:0] <= uisa_p2c_lsiq_freeze_err[31:0];",
+        "    uisa_p2c_lsiq_freeze_prev_hold <= frz && !x_create_en && !x_create_dp_en",
+        "                                    && !x_frz_clr && !lsu_frz_clr;",
+        f"    uisa_p2c_lsiq_freeze_prev_p2c  <= p2c[{wl}:0];",
+        "    if(frz && !x_create_en && !x_create_dp_en)",
+        "      uisa_p2c_lsiq_freeze_count[31:0] <= uisa_p2c_lsiq_freeze_count[31:0] + 32'b1;",
+        "    else",
+        "      uisa_p2c_lsiq_freeze_count[31:0] <= uisa_p2c_lsiq_freeze_count[31:0];",
+        "  end",
+        "end",
+        "",
+        "assign uisa_p2c_lsiq_entry_cnt_o[31:0]  = uisa_p2c_lsiq_entry_count[31:0];",
+        "assign uisa_p2c_lsiq_entry_err_o[31:0]  = uisa_p2c_lsiq_entry_err[31:0];",
+        "assign uisa_p2c_lsiq_freeze_cnt_o[31:0] = uisa_p2c_lsiq_freeze_count[31:0];",
+        "assign uisa_p2c_lsiq_freeze_err_o[31:0] = uisa_p2c_lsiq_freeze_err[31:0];",
+        "assign uisa_p2c_lsiq_stable_cnt_o[31:0] = uisa_p2c_lsiq_stable_count[31:0];",
+        "assign uisa_p2c_lsiq_stable_err_o[31:0] = uisa_p2c_lsiq_stable_err[31:0];",
+    ]
+    sites.append(Site(
+        name="lsiq.entry.read_and_pair",
+        role="entry",
+        anchor=["assign x_read_data[LSIQ_OPCODE:LSIQ_OPCODE-31]         = opcode[31:0];"],
+        action="after",
+        new_lines=wrap_p2c(body, markers, "lsiq.entry.read_and_pair"),
+    ))
+    return sites
+
+
+def _lsiq_iq_sites(sp: QueueSpec, markers: bool) -> list[Site]:
+    """ct_idu_is_lsiq.v: dual entry create selection, dual 12:1 read muxes,
+    per-port bypass dispatch/assertions, create/replay assertions, FINAL lines."""
+    assert sp.key == "lsiq"
+    p = sp.prefix
     w = sp.width
     wl = sp.width_last
     n = sp.entries
-    sites: list[Site] = []
     ports = sp.issue_ports
-    assert len(ports) == 2, "LSIQ PoC expects dual issue ports (pipe3/pipe4)"
+    assert len(ports) == 2, "LSIQ expects dual issue ports (pipe3/pipe4)"
+    sites: list[Site] = []
 
-    def _scoped(port: IssuePortSpec, suffix: str) -> str:
-        return f"uisa_p2c_lsiq_{suffix}_{port.key}"
-
-    # 1. module port list additions (payload sibling ports + dual issue reads)
     ports_block = [
         "  dp_lsiq_bypass_p2c,",
         "  dp_lsiq_create0_p2c,",
@@ -2598,7 +2958,7 @@ def _lsiq_issue_mux_poc_sites(sp: QueueSpec, markers: bool) -> list[Site]:
     for port in ports:
         ports_block.append(f"  {port.dp_read_p2c},")
     sites.append(Site(
-        name="lsiq.poc.port_list",
+        name="lsiq.port_list",
         role="iq",
         anchor=[
             "  vfpu_idu_ex1_pipe7_mfvr_inst_vld_dupx,",
@@ -2609,12 +2969,11 @@ def _lsiq_issue_mux_poc_sites(sp: QueueSpec, markers: bool) -> list[Site]:
         replace_with=[
             "  vfpu_idu_ex1_pipe7_mfvr_inst_vld_dupx,",
             "  vfpu_idu_ex1_pipe7_preg_dupx,",
-        ] + wrap_p2c(ports_block, markers, "lsiq.poc.port_list"),
+        ] + wrap_p2c(ports_block, markers, "lsiq.port_list"),
     ))
 
-    # 2. input declarations
     sites.append(Site(
-        name="lsiq.poc.inputs",
+        name="lsiq.inputs",
         role="iq",
         anchor=["input   [162:0]  dp_lsiq_create1_data;"],
         action="after",
@@ -2622,56 +2981,118 @@ def _lsiq_issue_mux_poc_sites(sp: QueueSpec, markers: bool) -> list[Site]:
             decl("input", _rng(wl), "dp_lsiq_bypass_p2c", 57),
             decl("input", _rng(wl), "dp_lsiq_create0_p2c", 57),
             decl("input", _rng(wl), "dp_lsiq_create1_p2c", 57),
-        ], markers, "lsiq.poc.inputs"),
+        ], markers, "lsiq.inputs"),
     ))
 
-    # 3. output declarations (one sibling issue-read bus per issue port)
     sites.append(Site(
-        name="lsiq.poc.outputs",
+        name="lsiq.outputs",
         role="iq",
         anchor=["output  [162:0]  lsiq_dp_pipe4_issue_read_data;"],
         action="after",
         new_lines=wrap_p2c([
             decl("output", _rng(wl), port.dp_read_p2c, 57) for port in ports
-        ], markers, "lsiq.poc.outputs"),
+        ], markers, "lsiq.outputs"),
     ))
 
-    # 4. internal declarations: 12 entry read siblings + per-port mux/assert
-    decl_body: list[str] = [
-        decl("wire", _rng(wl), f"lsiq_entry{i}_read_p2c", 57)
-        for i in range(n)
-    ]
+    decl_body: list[str] = []
+    for i in range(n):
+        decl_body.append(decl("reg", _rng(wl), f"lsiq_entry{i}_create_p2c", 57))
+    for i in range(n):
+        decl_body.append(decl("wire", _rng(wl), f"lsiq_entry{i}_read_p2c", 57))
+    for i in range(n):
+        decl_body.append(decl("wire", "", f"lsiq_entry{i}_lsu_frz_clr", 57))
+    decl_body.append(decl("wire", "[11 :0]", "lsiq_entry_lsu_frz_clr", 57))
+    for i in range(n):
+        for tail in ("entry_cnt", "entry_err", "freeze_cnt", "freeze_err",
+                     "stable_cnt", "stable_err"):
+            decl_body.append(decl("wire", "[31 :0]",
+                                  f"lsiq_entry{i}_uisa_{tail}", 57))
     for port in ports:
         decl_body.append(decl("reg", _rng(wl), port.entry_read_p2c, 57))
-    for port in ports:
-        decl_body.append(decl("reg", _rng(wl), _scoped(port, "issue_exp"), 57))
-    decl_body.append(decl("wire", "", "uisa_p2c_lsiq_pair_issue_clr", 57))
-    for port in ports:
-        decl_body.append(decl("wire", "", _scoped(port, "pair_issue_bad"), 57))
-        decl_body.append(decl("reg", "[31 :0]", _scoped(port, "pair_issue_err"), 57))
-        decl_body.append(decl("reg", "[31 :0]", _scoped(port, "pair_issue_count"), 57))
+        decl_body.append(decl("reg", _rng(wl), _lsiq_scoped(port, "issue_exp"), 57))
+        decl_body.append(decl("wire", "", _lsiq_scoped(port, "pair_issue_bad"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _lsiq_scoped(port, "pair_issue_err"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _lsiq_scoped(port, "pair_issue_count"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _lsiq_scoped(port, "pair_issue_via_bypass"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _lsiq_scoped(port, "pair_issue_via_entry"), 57))
+        decl_body.append(decl("wire", "", _lsiq_scoped(port, "bypass_en"), 57))
+        decl_body.append(decl("wire", "", _lsiq_scoped(port, "pair_bypass_bad"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _lsiq_scoped(port, "pair_bypass_err"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _lsiq_scoped(port, "pair_bypass_count"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _lsiq_scoped(port, "pair_replay_count"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _lsiq_scoped(port, "pair_replay_err"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _lsiq_scoped(port, "pair_replay_lsu_count"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _lsiq_scoped(port, "pair_replay_bar_count"), 57))
+        decl_body.append(decl("reg", "[31 :0]", _lsiq_scoped(port, "pair_replay_wakeup_count"), 57))
+    decl_body += [
+        decl("wire", "", "uisa_p2c_lsiq_pair_clr", 57),
+        decl("wire", "", "uisa_p2c_lsiq_bypass_mutex_bad", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_bypass_mutex_count", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_bypass_mutex_err", 57),
+        decl("wire", "", "uisa_p2c_lsiq_create_bad", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_create_count", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_create_err", 57),
+        decl("wire", "[11 :0]", "uisa_p2c_lsiq_replay_ev", 57),
+        decl("reg", "[11 :0]", "uisa_p2c_lsiq_replay_seen", 57),
+        decl("reg", "[11 :0]", "uisa_p2c_lsiq_replay_seen_lsu", 57),
+        decl("reg", "[11 :0]", "uisa_p2c_lsiq_replay_seen_wakeup", 57),
+        decl("wire", "[31 :0]", "uisa_p2c_lsiq_entry_cnt_sum", 57),
+        decl("wire", "[31 :0]", "uisa_p2c_lsiq_entry_err_sum", 57),
+        decl("wire", "[31 :0]", "uisa_p2c_lsiq_freeze_cnt_sum", 57),
+        decl("wire", "[31 :0]", "uisa_p2c_lsiq_freeze_err_sum", 57),
+        decl("wire", "[31 :0]", "uisa_p2c_lsiq_stable_cnt_sum", 57),
+        decl("wire", "[31 :0]", "uisa_p2c_lsiq_stable_err_sum", 57),
+    ]
     sites.append(Site(
-        name="lsiq.poc.decls",
+        name="lsiq.decls",
         role="iq",
         anchor=["reg     [162:0]  lsiq_pipe4_entry_read_data;"],
         action="after",
-        new_lines=wrap_p2c(decl_body, markers, "lsiq.poc.decls"),
+        new_lines=wrap_p2c(decl_body, markers, "lsiq.decls"),
     ))
 
-    # 5. dual 12:1 read muxes + bypass + per-port pairing assertions
-    body: list[str] = [
+    body = [
+        "//----------------------------------------------------------",
+        f"//  {sp.pass_label}: {n} entry create payload selectors mirroring the",
+        "//  legacy create_data mux (same lsiq_entry_create_sel per entry;",
+        "//  create0 low-address / create1 high-address polarity segmented)",
+        "//----------------------------------------------------------",
+    ]
+    for i in range(n):
+        body += [
+            f"always @( lsiq_entry_create_sel[{i}]",
+            f"       or dp_lsiq_create1_p2c[{wl}:0]",
+            f"       or dp_lsiq_create0_p2c[{wl}:0])",
+            "begin",
+            f"  if(!lsiq_entry_create_sel[{i}])",
+            f"    lsiq_entry{i}_create_p2c[{wl}:0] = dp_lsiq_create0_p2c[{wl}:0];",
+            "  else",
+            f"    lsiq_entry{i}_create_p2c[{wl}:0] = dp_lsiq_create1_p2c[{wl}:0];",
+            "end",
+        ]
+    sites.append(Site(
+        name="lsiq.create_sels",
+        role="iq",
+        anchor=[
+            "//==========================================================",
+            "//             LSU Issue Queue Issue Control",
+            "//==========================================================",
+        ],
+        action="before",
+        new_lines=wrap_p2c(body, markers, "lsiq.create_sels") + [""],
+    ))
+
+    body = [
         "//----------------------------------------------------------",
         f"//  {sp.pass_label}: dual {n}:1 issue read mux siblings for LSIQ",
         "//  (pipe3 load / pipe4 store+bar; independent one-hot selectors",
-        "//  lsiq_pipe3/4_entry_issue_en, not the type-agnostic",
-        "//  lsiq_entry_issue_en).  Shared bypass bus dispatched by legacy",
-        "//  lsiq_create_bypass_empty per port.",
+        "//  lsiq_pipe3/4_entry_issue_en, not lsiq_entry_issue_en).",
         "//----------------------------------------------------------",
     ]
     for port in ports:
         sens = [f"       or lsiq_entry{i}_read_p2c[{wl}:0]" for i in range(n)]
         case_sel = f"       or {port.entry_issue_en}[11:0])"
-        for target in (port.entry_read_p2c, _scoped(port, "issue_exp")):
+        for target in (port.entry_read_p2c, _lsiq_scoped(port, "issue_exp")):
             body.append(f"always @( lsiq_entry0_read_p2c[{wl}:0]")
             body += sens[1:] + [
                 case_sel,
@@ -2687,7 +3108,6 @@ def _lsiq_issue_mux_poc_sites(sp: QueueSpec, markers: bool) -> list[Site]:
                 f"    default: {target}[{wl}:0] = {{{w}{{1'bx}}}};",
                 "  endcase",
                 "end",
-                "",
             ]
         body += [
             f"assign {port.dp_read_p2c}[{wl}:0] =",
@@ -2696,25 +3116,63 @@ def _lsiq_issue_mux_poc_sites(sp: QueueSpec, markers: bool) -> list[Site]:
             f"         : {port.entry_read_p2c}[{wl}:0];",
             "",
         ]
-
+    dispatch_expr = {
+        "pipe3": "lsiq_bypass_en && dp_lsiq_create0_load",
+        "pipe4": "lsiq_bypass_en && dp_lsiq_create0_store",
+    }
+    for port in ports:
+        body.append(
+            f"assign {_lsiq_scoped(port, 'bypass_en')} = {dispatch_expr[port.key]};"
+        )
+    body.append("")
     flush_terms = ["rtu_idu_flush_fe", "rtu_idu_flush_is"] + list(sp.flush_extra)
     body.append(
-        "assign uisa_p2c_lsiq_pair_issue_clr = "
+        "assign uisa_p2c_lsiq_pair_clr = "
         + " || ".join(flush_terms) + ";"
     )
+    lsu_concat = ", ".join(
+        f"lsiq_entry{i}_lsu_frz_clr" for i in range(n - 1, -1, -1)
+    )
+    body.append(
+        f"assign lsiq_entry_lsu_frz_clr[11:0] = {{{lsu_concat}}};"
+    )
     body.append("")
+    body.append("assign uisa_p2c_lsiq_replay_ev[11:0] = {")
+    for i in range(n - 1, -1, -1):
+        suffix = "," if i != 0 else ""
+        body.append(
+            f"  (lsiq_entry{i}_frz_clr || (lsiq_entry{i}_vld && "
+            f"!lsiq_entry{i}_vld_with_frz) || lsiq_entry{i}_lsu_frz_clr){suffix}"
+        )
+    body += ["};", ""]
+
+    create_bad_terms = []
+    for i in range(n):
+        create_bad_terms.append(
+            f"    (lsiq_entry_create_dp_en[{i}] && (lsiq_entry{i}_create_p2c[{wl}:0] !== "
+            f"(lsiq_entry_create_sel[{i}] ? dp_lsiq_create1_p2c[{wl}:0] : "
+            f"dp_lsiq_create0_p2c[{wl}:0])))"
+        )
+    body.append("assign uisa_p2c_lsiq_create_bad = !uisa_p2c_lsiq_pair_clr && (")
+    for idx, term in enumerate(create_bad_terms):
+        sep = " ||" if idx != len(create_bad_terms) - 1 else ");"
+        body.append(term + sep)
+    body += [""]
+
     for port in ports:
-        exp = _scoped(port, "issue_exp")
-        bad = _scoped(port, "pair_issue_bad")
-        err = _scoped(port, "pair_issue_err")
-        cnt = _scoped(port, "pair_issue_count")
+        exp = _lsiq_scoped(port, "issue_exp")
+        bad = _lsiq_scoped(port, "pair_issue_bad")
+        err = _lsiq_scoped(port, "pair_issue_err")
+        cnt = _lsiq_scoped(port, "pair_issue_count")
+        via_b = _lsiq_scoped(port, "pair_issue_via_bypass")
+        via_e = _lsiq_scoped(port, "pair_issue_via_entry")
         body += [
             "//----------------------------------------------------------",
             f"//  U2 pairing assertion: queue=lsiq pipe={port.key} site=issue",
             f"//  issue payload == entry selected by {port.entry_issue_en}",
             "//  (or shared bypass payload when lsiq_create_bypass_empty)",
             "//----------------------------------------------------------",
-            f"assign {bad} = !uisa_p2c_lsiq_pair_issue_clr",
+            f"assign {bad} = !uisa_p2c_lsiq_pair_clr",
             f"        && {port.xx_issue_en}",
             f"        && ({port.dp_read_p2c}[{wl}:0] !==",
             f"            (lsiq_create_bypass_empty ? {port.bypass_data_p2c}[{wl}:0]",
@@ -2725,6 +3183,8 @@ def _lsiq_issue_mux_poc_sites(sp: QueueSpec, markers: bool) -> list[Site]:
             "  if(!cpurst_b) begin",
             f"    {err}[31:0]   <= 32'b0;",
             f"    {cnt}[31:0] <= 32'b0;",
+            f"    {via_b}[31:0] <= 32'b0;",
+            f"    {via_e}[31:0] <= 32'b0;",
             "  end",
             "  else begin",
             f"    if({bad}) begin",
@@ -2736,32 +3196,933 @@ def _lsiq_issue_mux_poc_sites(sp: QueueSpec, markers: bool) -> list[Site]:
             "    end",
             "    else",
             f"      {err}[31:0] <= {err}[31:0];",
-            f"    if(!uisa_p2c_lsiq_pair_issue_clr && {port.xx_issue_en})",
+            f"    if(!uisa_p2c_lsiq_pair_clr && {port.xx_issue_en}) begin",
             f"      {cnt}[31:0] <= {cnt}[31:0] + 32'b1;",
-            "    else",
+            f"      if(lsiq_create_bypass_empty)",
+            f"        {via_b}[31:0] <= {via_b}[31:0] + 32'b1;",
+            "      else",
+            f"        {via_e}[31:0] <= {via_e}[31:0] + 32'b1;",
+            "    end",
+            "    else begin",
             f"      {cnt}[31:0] <= {cnt}[31:0];",
+            f"      {via_b}[31:0] <= {via_b}[31:0];",
+            f"      {via_e}[31:0] <= {via_e}[31:0];",
+            "    end",
+            "  end",
+            "end",
+            "",
+            "//----------------------------------------------------------",
+            f"//  U2 pairing assertion: queue=lsiq pipe={port.key} site=bypass",
+            f"//  bypass_empty && pipe{port.key[-1]}_bypass_en -> issue == bypass;",
+            "//  per-port dispatch equals legacy lsiq_<pipe>_bypass_en",
+            "//----------------------------------------------------------",
+            f"assign {_lsiq_scoped(port, 'pair_bypass_bad')} = !uisa_p2c_lsiq_pair_clr",
+            f"        && lsiq_create_bypass_empty && {_lsiq_scoped(port, 'bypass_en')}",
+            f"        && (({port.dp_read_p2c}[{wl}:0] !== {port.bypass_data_p2c}[{wl}:0])",
+            f"            || ({_lsiq_scoped(port, 'bypass_en')} !== lsiq_{port.key}_bypass_en));",
+            "",
+            "always @(posedge forever_cpuclk or negedge cpurst_b)",
+            "begin",
+            "  if(!cpurst_b) begin",
+            f"    {_lsiq_scoped(port, 'pair_bypass_err')}[31:0]   <= 32'b0;",
+            f"    {_lsiq_scoped(port, 'pair_bypass_count')}[31:0] <= 32'b0;",
+            "  end",
+            "  else begin",
+            f"    if({_lsiq_scoped(port, 'pair_bypass_bad')}) begin",
+            f"      {_lsiq_scoped(port, 'pair_bypass_err')}[31:0] <= "
+            f"{_lsiq_scoped(port, 'pair_bypass_err')}[31:0] + 32'b1;",
+            f"      if({_lsiq_scoped(port, 'pair_bypass_err')}[31:0] < 32'd64)",
+            f'        $display("UISA_P2CPAIR VIOLATION queue=lsiq pipe={port.key} '
+            'site=bypass errors=%0d bypass=%h",',
+            f"                 {_lsiq_scoped(port, 'pair_bypass_err')}[31:0], "
+            f"{port.dp_read_p2c}[{wl}:0]);",
+            "    end",
+            "    else",
+            f"      {_lsiq_scoped(port, 'pair_bypass_err')}[31:0] <= "
+            f"{_lsiq_scoped(port, 'pair_bypass_err')}[31:0];",
+            f"    if(!uisa_p2c_lsiq_pair_clr && lsiq_create_bypass_empty "
+            f"&& {_lsiq_scoped(port, 'bypass_en')})",
+            f"      {_lsiq_scoped(port, 'pair_bypass_count')}[31:0] <= "
+            f"{_lsiq_scoped(port, 'pair_bypass_count')}[31:0] + 32'b1;",
+            "    else",
+            f"      {_lsiq_scoped(port, 'pair_bypass_count')}[31:0] <= "
+            f"{_lsiq_scoped(port, 'pair_bypass_count')}[31:0];",
             "  end",
             "end",
             "",
         ]
-    body += ["final begin"]
+
+    body += [
+        "//----------------------------------------------------------",
+        "//  U2 pairing assertion: queue=lsiq site=bypass_mutex",
+        "//  pipe3_bypass_en && pipe4_bypass_en == 0 (load/store exclusive)",
+        "//----------------------------------------------------------",
+        "assign uisa_p2c_lsiq_bypass_mutex_bad = !uisa_p2c_lsiq_pair_clr",
+        f"        && {_lsiq_scoped(ports[0], 'bypass_en')}",
+        f"        && {_lsiq_scoped(ports[1], 'bypass_en')};",
+        "",
+        "always @(posedge forever_cpuclk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b) begin",
+        "    uisa_p2c_lsiq_bypass_mutex_err[31:0]   <= 32'b0;",
+        "    uisa_p2c_lsiq_bypass_mutex_count[31:0] <= 32'b0;",
+        "  end",
+        "  else begin",
+        "    if(uisa_p2c_lsiq_bypass_mutex_bad) begin",
+        "      uisa_p2c_lsiq_bypass_mutex_err[31:0] <= "
+        "uisa_p2c_lsiq_bypass_mutex_err[31:0] + 32'b1;",
+        "      if(uisa_p2c_lsiq_bypass_mutex_err[31:0] < 32'd64)",
+        '        $display("UISA_P2CPAIR VIOLATION queue=lsiq site=bypass_mutex '
+        'errors=%0d",',
+        "                 uisa_p2c_lsiq_bypass_mutex_err[31:0]);",
+        "    end",
+        "    else",
+        "      uisa_p2c_lsiq_bypass_mutex_err[31:0] <= "
+        "uisa_p2c_lsiq_bypass_mutex_err[31:0];",
+        f"    if(!uisa_p2c_lsiq_pair_clr && "
+        f"({_lsiq_scoped(ports[0], 'bypass_en')} || "
+        f"{_lsiq_scoped(ports[1], 'bypass_en')}))",
+        "      uisa_p2c_lsiq_bypass_mutex_count[31:0] <= "
+        "uisa_p2c_lsiq_bypass_mutex_count[31:0] + 32'b1;",
+        "    else",
+        "      uisa_p2c_lsiq_bypass_mutex_count[31:0] <= "
+        "uisa_p2c_lsiq_bypass_mutex_count[31:0];",
+        "  end",
+        "end",
+        "",
+        "//----------------------------------------------------------",
+        "//  U2 pairing assertion: queue=lsiq site=create",
+        "//  x_create_dp_en -> create payload == create_sel ? create1 : create0",
+        "//----------------------------------------------------------",
+        "always @(posedge forever_cpuclk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b) begin",
+        "    uisa_p2c_lsiq_create_err[31:0]   <= 32'b0;",
+        "    uisa_p2c_lsiq_create_count[31:0] <= 32'b0;",
+        "  end",
+        "  else begin",
+        "    if(uisa_p2c_lsiq_create_bad) begin",
+        "      uisa_p2c_lsiq_create_err[31:0] <= "
+        "uisa_p2c_lsiq_create_err[31:0] + 32'b1;",
+        "      if(uisa_p2c_lsiq_create_err[31:0] < 32'd64)",
+        '        $display("UISA_P2CPAIR VIOLATION queue=lsiq site=create '
+        'errors=%0d",',
+        "                 uisa_p2c_lsiq_create_err[31:0]);",
+        "    end",
+        "    else",
+        "      uisa_p2c_lsiq_create_err[31:0] <= "
+        "uisa_p2c_lsiq_create_err[31:0];",
+        "    if(!uisa_p2c_lsiq_pair_clr && (|lsiq_entry_create_dp_en[11:0]))",
+        "      uisa_p2c_lsiq_create_count[31:0] <= "
+        "uisa_p2c_lsiq_create_count[31:0] + 32'b1;",
+        "    else",
+        "      uisa_p2c_lsiq_create_count[31:0] <= "
+        "uisa_p2c_lsiq_create_count[31:0];",
+        "  end",
+        "end",
+        "",
+    ]
+
+    body += [
+        "//----------------------------------------------------------",
+        "//  U2 replay evidence: queue=lsiq site=replay",
+        "//  Proxy: per-entry sticky bit set on freeze observation,",
+        "//  launch-fail/clear or entry lsu_frz_clr; cleared on",
+        "//  create/flush/counted issue.  Per-pipe counters include",
+        "//  lsu-wakeup and bar entry paths.",
+        "//----------------------------------------------------------",
+        "always @(posedge forever_cpuclk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b) begin",
+        "    uisa_p2c_lsiq_replay_seen[11:0]        <= 12'b0;",
+        "    uisa_p2c_lsiq_replay_seen_lsu[11:0]    <= 12'b0;",
+        "    uisa_p2c_lsiq_replay_seen_wakeup[11:0] <= 12'b0;",
+        "  end",
+        "  else if(uisa_p2c_lsiq_pair_clr) begin",
+        "    uisa_p2c_lsiq_replay_seen[11:0]        <= 12'b0;",
+        "    uisa_p2c_lsiq_replay_seen_lsu[11:0]    <= 12'b0;",
+        "    uisa_p2c_lsiq_replay_seen_wakeup[11:0] <= 12'b0;",
+        "  end",
+        "  else begin",
+        "    uisa_p2c_lsiq_replay_seen[11:0] <=",
+        "      ( (uisa_p2c_lsiq_replay_seen[11:0]",
+        "         & ~lsiq_entry_create_en[11:0]",
+        "         & ~(lsiq_pipe3_entry_issue_en[11:0] & uisa_p2c_lsiq_replay_seen[11:0])",
+        "         & ~(lsiq_pipe4_entry_issue_en[11:0] & uisa_p2c_lsiq_replay_seen[11:0]))",
+        "      | (uisa_p2c_lsiq_replay_ev[11:0]",
+        "         & ~lsiq_entry_create_en[11:0]",
+        "         & ~lsiq_pipe3_entry_issue_en[11:0]",
+        "         & ~lsiq_pipe4_entry_issue_en[11:0]) );",
+        "    uisa_p2c_lsiq_replay_seen_lsu[11:0] <=",
+        "      ( (uisa_p2c_lsiq_replay_seen_lsu[11:0]",
+        "         & ~lsiq_entry_create_en[11:0]",
+        "         & ~(lsiq_pipe3_entry_issue_en[11:0] & uisa_p2c_lsiq_replay_seen_lsu[11:0])",
+        "         & ~(lsiq_pipe4_entry_issue_en[11:0] & uisa_p2c_lsiq_replay_seen_lsu[11:0]))",
+        "      | (lsiq_entry_lsu_frz_clr[11:0]",
+        "         & ~lsiq_entry_create_en[11:0]",
+        "         & ~lsiq_pipe3_entry_issue_en[11:0]",
+        "         & ~lsiq_pipe4_entry_issue_en[11:0]) );",
+        "    uisa_p2c_lsiq_replay_seen_wakeup[11:0] <=",
+        "      ( (uisa_p2c_lsiq_replay_seen_wakeup[11:0]",
+        "         & ~lsiq_entry_create_en[11:0]",
+        "         & ~(lsiq_pipe3_entry_issue_en[11:0] & uisa_p2c_lsiq_replay_seen_wakeup[11:0])",
+        "         & ~(lsiq_pipe4_entry_issue_en[11:0] & uisa_p2c_lsiq_replay_seen_wakeup[11:0]))",
+        "      | (lsu_idu_wakeup[11:0]",
+        "         & ~lsiq_entry_create_en[11:0]",
+        "         & ~lsiq_pipe3_entry_issue_en[11:0]",
+        "         & ~lsiq_pipe4_entry_issue_en[11:0]) );",
+        "  end",
+        "end",
+        "",
+    ]
     for port in ports:
-        err = _scoped(port, "pair_issue_err")
-        cnt = _scoped(port, "pair_issue_count")
+        cnt = _lsiq_scoped(port, "pair_replay_count")
+        err = _lsiq_scoped(port, "pair_replay_err")
+        lsu = _lsiq_scoped(port, "pair_replay_lsu_count")
+        bar = _lsiq_scoped(port, "pair_replay_bar_count")
+        wk = _lsiq_scoped(port, "pair_replay_wakeup_count")
         body += [
-            f'  $display("UISA_P2CPAIR FINAL site=issue pipe={port.key} count=%0d errors=%0d",',
-            f"           {cnt}[31:0], {err}[31:0]);",
+            "always @(posedge forever_cpuclk or negedge cpurst_b)",
+            "begin",
+            "  if(!cpurst_b) begin",
+            f"    {cnt}[31:0] <= 32'b0;",
+            f"    {err}[31:0] <= 32'b0;",
+            f"    {lsu}[31:0] <= 32'b0;",
+            f"    {bar}[31:0] <= 32'b0;",
+            f"    {wk}[31:0] <= 32'b0;",
+            "  end",
+            "  else begin",
+            f"    if(!uisa_p2c_lsiq_pair_clr && {port.xx_issue_en}",
+            f"       && (|({port.entry_issue_en}[11:0] & uisa_p2c_lsiq_replay_seen[11:0])))",
+            f"      {cnt}[31:0] <= {cnt}[31:0] + 32'b1;",
+            "    else",
+            f"      {cnt}[31:0] <= {cnt}[31:0];",
+            f"    if(!uisa_p2c_lsiq_pair_clr && {port.xx_issue_en}",
+            f"       && (|({port.entry_issue_en}[11:0] & uisa_p2c_lsiq_replay_seen_lsu[11:0])))",
+            f"      {lsu}[31:0] <= {lsu}[31:0] + 32'b1;",
+            "    else",
+            f"      {lsu}[31:0] <= {lsu}[31:0];",
+            f"    if(!uisa_p2c_lsiq_pair_clr && {port.xx_issue_en}",
+            f"       && (|({port.entry_issue_en}[11:0] & lsiq_entry_bar[11:0])))",
+            f"      {bar}[31:0] <= {bar}[31:0] + 32'b1;",
+            "    else",
+            f"      {bar}[31:0] <= {bar}[31:0];",
+            f"    if(!uisa_p2c_lsiq_pair_clr && {port.xx_issue_en}",
+            f"       && (|({port.entry_issue_en}[11:0] & uisa_p2c_lsiq_replay_seen_wakeup[11:0])))",
+            f"      {wk}[31:0] <= {wk}[31:0] + 32'b1;",
+            "    else",
+            f"      {wk}[31:0] <= {wk}[31:0];",
+            f"    {err}[31:0] <= {err}[31:0];",
+            "  end",
+            "end",
+            "",
         ]
-    body += ["end"]
+
+    for metric, suffix in (("entry_cnt", "entry_cnt"), ("entry_err", "entry_err"),
+                           ("freeze_cnt", "freeze_cnt"), ("freeze_err", "freeze_err"),
+                           ("stable_cnt", "stable_cnt"), ("stable_err", "stable_err")):
+        body.append(
+            f"assign uisa_p2c_lsiq_{suffix}_sum[31:0] ="
+        )
+        for i in range(n):
+            prefix = "    " if i == 0 else "  + "
+            suffix_ch = ";" if i == n - 1 else ""
+            body.append(
+                f"{prefix}lsiq_entry{i}_uisa_{metric}[31:0]{suffix_ch}"
+            )
+    body += [
+        "",
+        "final begin",
+        f'  $display("UISA_P2CPAIR FINAL site=issue pipe=pipe3 count=%0d errors=%0d '
+        'via_bypass=%0d via_entry=%0d",',
+        f"           {_lsiq_scoped(ports[0], 'pair_issue_count')}[31:0], "
+        f"{_lsiq_scoped(ports[0], 'pair_issue_err')}[31:0],",
+        f"           {_lsiq_scoped(ports[0], 'pair_issue_via_bypass')}[31:0], "
+        f"{_lsiq_scoped(ports[0], 'pair_issue_via_entry')}[31:0]);",
+        f'  $display("UISA_P2CPAIR FINAL site=issue pipe=pipe4 count=%0d errors=%0d '
+        'via_bypass=%0d via_entry=%0d",',
+        f"           {_lsiq_scoped(ports[1], 'pair_issue_count')}[31:0], "
+        f"{_lsiq_scoped(ports[1], 'pair_issue_err')}[31:0],",
+        f"           {_lsiq_scoped(ports[1], 'pair_issue_via_bypass')}[31:0], "
+        f"{_lsiq_scoped(ports[1], 'pair_issue_via_entry')}[31:0]);",
+        f'  $display("UISA_P2CPAIR FINAL site=bypass pipe=pipe3 count=%0d errors=%0d",',
+        f"           {_lsiq_scoped(ports[0], 'pair_bypass_count')}[31:0], "
+        f"{_lsiq_scoped(ports[0], 'pair_bypass_err')}[31:0]);",
+        f'  $display("UISA_P2CPAIR FINAL site=bypass pipe=pipe4 count=%0d errors=%0d",',
+        f"           {_lsiq_scoped(ports[1], 'pair_bypass_count')}[31:0], "
+        f"{_lsiq_scoped(ports[1], 'pair_bypass_err')}[31:0]);",
+        '  $display("UISA_P2CPAIR FINAL site=bypass_mutex count=%0d errors=%0d",',
+        "           uisa_p2c_lsiq_bypass_mutex_count[31:0], "
+        "uisa_p2c_lsiq_bypass_mutex_err[31:0]);",
+        '  $display("UISA_P2CPAIR FINAL site=create count=%0d errors=%0d",',
+        "           uisa_p2c_lsiq_create_count[31:0], "
+        "uisa_p2c_lsiq_create_err[31:0]);",
+        '  $display("UISA_P2CPAIR FINAL site=entry count=%0d errors=%0d",',
+        "           uisa_p2c_lsiq_entry_cnt_sum[31:0], "
+        "uisa_p2c_lsiq_entry_err_sum[31:0]);",
+        '  $display("UISA_P2CPAIR FINAL site=freeze count=%0d errors=%0d",',
+        "           uisa_p2c_lsiq_freeze_cnt_sum[31:0], "
+        "uisa_p2c_lsiq_freeze_err_sum[31:0]);",
+        '  $display("UISA_P2CPAIR FINAL site=stable count=%0d errors=%0d",',
+        "           uisa_p2c_lsiq_stable_cnt_sum[31:0], "
+        "uisa_p2c_lsiq_stable_err_sum[31:0]);",
+        f'  $display("UISA_P2CPAIR FINAL site=replay pipe=pipe3 count=%0d errors=%0d '
+        'lsu=%0d bar=%0d wakeup=%0d",',
+        f"           {_lsiq_scoped(ports[0], 'pair_replay_count')}[31:0], "
+        f"{_lsiq_scoped(ports[0], 'pair_replay_err')}[31:0],",
+        f"           {_lsiq_scoped(ports[0], 'pair_replay_lsu_count')}[31:0], "
+        f"{_lsiq_scoped(ports[0], 'pair_replay_bar_count')}[31:0],",
+        f"           {_lsiq_scoped(ports[0], 'pair_replay_wakeup_count')}[31:0]);",
+        f'  $display("UISA_P2CPAIR FINAL site=replay pipe=pipe4 count=%0d errors=%0d '
+        'lsu=%0d bar=%0d wakeup=%0d",',
+        f"           {_lsiq_scoped(ports[1], 'pair_replay_count')}[31:0], "
+        f"{_lsiq_scoped(ports[1], 'pair_replay_err')}[31:0],",
+        f"           {_lsiq_scoped(ports[1], 'pair_replay_lsu_count')}[31:0], "
+        f"{_lsiq_scoped(ports[1], 'pair_replay_bar_count')}[31:0],",
+        f"           {_lsiq_scoped(ports[1], 'pair_replay_wakeup_count')}[31:0]);",
+        "end",
+    ]
     sites.append(Site(
-        name="lsiq.poc.issue_read_mux",
+        name="lsiq.issue_read_and_assert",
         role="iq",
         anchor=["//-----------------issue data path selection----------------"],
         action="before",
-        new_lines=wrap_p2c(body, markers, "lsiq.poc.issue_read_mux") + [""],
+        new_lines=wrap_p2c(body, markers, "lsiq.issue_read_and_assert") + [""],
+    ))
+
+    for i in range(n):
+        inst = f"lsiq_entry{i}"
+        sites.append(Site(
+            name=f"lsiq.entry{i}.create_conn",
+            role="iq",
+            anchor=[conn("x_create_data", f"{inst}_create_data")],
+            action="after",
+            new_lines=wrap_p2c([
+                conn("x_create_p2c", f"{inst}_create_p2c"),
+            ], markers, f"lsiq.entry{i}.create_conn"),
+        ))
+        read_conns = [
+            conn("x_read_p2c", f"{inst}_read_p2c"),
+            conn("x_lsu_frz_clr", f"{inst}_lsu_frz_clr"),
+            conn("uisa_p2c_lsiq_entry_cnt_o", f"{inst}_uisa_entry_cnt"),
+            conn("uisa_p2c_lsiq_entry_err_o", f"{inst}_uisa_entry_err"),
+            conn("uisa_p2c_lsiq_freeze_cnt_o", f"{inst}_uisa_freeze_cnt"),
+            conn("uisa_p2c_lsiq_freeze_err_o", f"{inst}_uisa_freeze_err"),
+            conn("uisa_p2c_lsiq_stable_cnt_o", f"{inst}_uisa_stable_cnt"),
+            conn("uisa_p2c_lsiq_stable_err_o", f"{inst}_uisa_stable_err"),
+        ]
+        sites.append(Site(
+            name=f"lsiq.entry{i}.read_conn",
+            role="iq",
+            anchor=[conn("x_rdy", f"{inst}_rdy")],
+            action="after",
+            new_lines=wrap_p2c(read_conns, markers, f"lsiq.entry{i}.read_conn"),
+        ))
+    return sites
+
+
+def _lsiq_dp_sites(sp: QueueSpec, markers: bool) -> list[Site]:
+    """ct_idu_is_dp.v: dual create 4->2 muxes with per-port sel_map
+    (create1 sel0 invalid x), gated projections, ungated create0 bypass and
+    source-equality assertion."""
+    assert sp.key == "lsiq"
+    w = sp.width
+    wl = sp.width_last
+    cports = sp.create_ports
+    assert len(cports) == 2
+    bypass_src = sp.bypass_source or "is_lsiq_create0_p2c"
+    sites: list[Site] = []
+
+    sites.append(Site(
+        name="lsiq.dp.port_list",
+        role="dp",
+        anchor=["  viq1_viq_create0_entry,"],
+        action="before",
+        new_lines=wrap_p2c([
+            "  dp_lsiq_bypass_p2c,",
+            "  dp_lsiq_create0_p2c,",
+            "  dp_lsiq_create1_p2c,",
+        ], markers, "lsiq.dp.port_list"),
+    ))
+
+    sites.append(Site(
+        name="lsiq.dp.outputs",
+        role="dp",
+        anchor=["output  [162:0]  dp_lsiq_create1_data;"],
+        action="after",
+        new_lines=wrap_p2c([
+            decl("output", _rng(wl), "dp_lsiq_bypass_p2c", 57),
+            decl("output", _rng(wl), "dp_lsiq_create0_p2c", 57),
+            decl("output", _rng(wl), "dp_lsiq_create1_p2c", 57),
+        ], markers, "lsiq.dp.outputs"),
+    ))
+
+    decl_body = [
+        decl("reg", _rng(wl), f"is_lsiq_{c.key}_p2c", 57) for c in cports
+    ] + [
+        decl("wire", _rng(wl), "uisa_p2c_lsiq_ismux_exp0", 57),
+        decl("wire", _rng(wl), "uisa_p2c_lsiq_ismux_exp1", 57),
+        decl("wire", "", "uisa_p2c_lsiq_ismux_clr", 57),
+        decl("wire", "", "uisa_p2c_lsiq_ismux_bad", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_pair_ismux_err", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_pair_ismux_count", 57),
+        decl("wire", "", "uisa_p2c_lsiq_bypass_src_bad", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_pair_bypass_src_err", 57),
+        decl("reg", "[31 :0]", "uisa_p2c_lsiq_pair_bypass_src_count", 57),
+    ]
+    sites.append(Site(
+        name="lsiq.dp.decls",
+        role="dp",
+        anchor=["reg     [270:0]  is_lsiq_create1_data;"],
+        action="after",
+        new_lines=wrap_p2c(decl_body, markers, "lsiq.dp.decls"),
+    ))
+
+    body = [
+        "//----------------------------------------------------------",
+        f"//  {sp.pass_label}: sibling {w}-bit payload through the 4->2 LSIQ",
+        "//  create selection muxes (same ctrl_dp_is_dis_lsiq_create0/1_sel;",
+        "//  create1 sel==0 is invalid default x, matching legacy).",
+        "//  Create data outputs are gateclk gated; the shared bypass payload",
+        "//  is the UNGATED create0 sibling projection.",
+        "//----------------------------------------------------------",
+    ]
+    for cp in cports:
+        target = f"is_lsiq_{cp.key}_p2c"
+        body += [
+            "always @( is_inst0_read_p2b[83:0]",
+            "       or is_inst1_read_p2b[83:0]",
+            "       or is_inst2_read_p2b[83:0]",
+            "       or is_inst3_read_p2b[83:0]",
+            f"       or {cp.sel_signal}[1:0])",
+            "begin",
+            f"  case({cp.sel_signal}[1:0])",
+        ]
+        for sel_val, inst_idx in cp.sel_map:
+            if inst_idx is None:
+                continue
+            body.append(
+                f"    2'd{sel_val}: {target}[83:0] = is_inst{inst_idx}_read_p2b[83:0];"
+            )
+        body += [
+            f"    default: {target}[83:0] = {{{w}{{1'bx}}}};",
+            "  endcase",
+            "end",
+        ]
+    body += [
+        "",
+        f"assign dp_lsiq_create0_p2c[83:0] = {{84{{ctrl_lsiq_create0_gateclk_en}}}}",
+        "                                   & is_lsiq_create0_p2c[83:0];",
+        f"assign dp_lsiq_create1_p2c[83:0] = {{84{{ctrl_lsiq_create1_gateclk_en}}}}",
+        "                                   & is_lsiq_create1_p2c[83:0];",
+        f"assign dp_lsiq_bypass_p2c[83:0] = {bypass_src}[83:0];",
+        "",
+        "//----------------------------------------------------------",
+        f"//  U2 pairing assertion: queue=lsiq site=is_mux",
+        "//  payload source slot == legacy create0/1 selection slot",
+        "//----------------------------------------------------------",
+    ]
+    exp0_lines = [
+        "assign uisa_p2c_lsiq_ismux_exp0[83:0] =",
+        "        (ctrl_dp_is_dis_lsiq_create0_sel[1:0] == 2'd0) ? is_inst0_read_p2b[83:0] :",
+        "        (ctrl_dp_is_dis_lsiq_create0_sel[1:0] == 2'd1) ? is_inst1_read_p2b[83:0] :",
+        "        (ctrl_dp_is_dis_lsiq_create0_sel[1:0] == 2'd2) ? is_inst2_read_p2b[83:0] :",
+        "                                                        is_inst3_read_p2b[83:0];",
+    ]
+    exp1_lines = ["assign uisa_p2c_lsiq_ismux_exp1[83:0] ="]
+    for sel_val, inst_idx in cports[1].sel_map:
+        if inst_idx is None:
+            rhs = f"{{{w}{{1'bx}}}}"
+        else:
+            rhs = f"is_inst{inst_idx}_read_p2b[83:0]"
+        exp1_lines.append(
+            f"        (ctrl_dp_is_dis_lsiq_create1_sel[1:0] == 2'd{sel_val}) ? {rhs} :"
+        )
+    exp1_lines.append(f"        {{{w}{{1'bx}}}};")
+    body += exp0_lines + exp1_lines + [
+        "assign uisa_p2c_lsiq_ismux_clr = rtu_idu_flush_fe || rtu_idu_flush_is;",
+        "assign uisa_p2c_lsiq_ismux_bad = !uisa_p2c_lsiq_ismux_clr && (",
+        "        (ctrl_lsiq_create0_dp_en && (is_lsiq_create0_p2c[83:0] !== uisa_p2c_lsiq_ismux_exp0[83:0]))",
+        "     || (ctrl_lsiq_create1_dp_en && (is_lsiq_create1_p2c[83:0] !== uisa_p2c_lsiq_ismux_exp1[83:0])));",
+        "",
+        "always @(posedge forever_cpuclk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b) begin",
+        "    uisa_p2c_lsiq_pair_ismux_err[31:0]   <= 32'b0;",
+        "    uisa_p2c_lsiq_pair_ismux_count[31:0] <= 32'b0;",
+        "  end",
+        "  else begin",
+        "    if(uisa_p2c_lsiq_ismux_bad) begin",
+        "      uisa_p2c_lsiq_pair_ismux_err[31:0] <= "
+        "uisa_p2c_lsiq_pair_ismux_err[31:0] + 32'b1;",
+        "      if(uisa_p2c_lsiq_pair_ismux_err[31:0] < 32'd64)",
+        '        $display("UISA_P2CPAIR VIOLATION queue=lsiq site=is_mux '
+        'errors=%0d sel0=%0d sel1=%0d",',
+        "               uisa_p2c_lsiq_pair_ismux_err[31:0],",
+        "               ctrl_dp_is_dis_lsiq_create0_sel[1:0],",
+        "               ctrl_dp_is_dis_lsiq_create1_sel[1:0]);",
+        "    end",
+        "    else",
+        "      uisa_p2c_lsiq_pair_ismux_err[31:0] <= "
+        "uisa_p2c_lsiq_pair_ismux_err[31:0];",
+        "    if(!uisa_p2c_lsiq_ismux_clr && (ctrl_lsiq_create0_dp_en || "
+        "ctrl_lsiq_create1_dp_en))",
+        "      uisa_p2c_lsiq_pair_ismux_count[31:0] <= "
+        "uisa_p2c_lsiq_pair_ismux_count[31:0] + 32'b1;",
+        "    else",
+        "      uisa_p2c_lsiq_pair_ismux_count[31:0] <= "
+        "uisa_p2c_lsiq_pair_ismux_count[31:0];",
+        "  end",
+        "end",
+        "",
+        "//----------------------------------------------------------",
+        "//  U2 pairing assertion: queue=lsiq site=bypass_src",
+        "//  bypass payload == UNGATED create0 sibling projection (same cycle)",
+        "//----------------------------------------------------------",
+        "assign uisa_p2c_lsiq_bypass_src_bad = !uisa_p2c_lsiq_ismux_clr",
+        "        && (dp_lsiq_bypass_p2c[83:0] !== is_lsiq_create0_p2c[83:0]);",
+        "always @(posedge forever_cpuclk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b) begin",
+        "    uisa_p2c_lsiq_pair_bypass_src_err[31:0]   <= 32'b0;",
+        "    uisa_p2c_lsiq_pair_bypass_src_count[31:0] <= 32'b0;",
+        "  end",
+        "  else begin",
+        "    if(uisa_p2c_lsiq_bypass_src_bad)",
+        "      uisa_p2c_lsiq_pair_bypass_src_err[31:0] <= "
+        "uisa_p2c_lsiq_pair_bypass_src_err[31:0] + 32'b1;",
+        "    else",
+        "      uisa_p2c_lsiq_pair_bypass_src_err[31:0] <= "
+        "uisa_p2c_lsiq_pair_bypass_src_err[31:0];",
+        "    if(!uisa_p2c_lsiq_ismux_clr && (ctrl_lsiq_create0_dp_en || "
+        "ctrl_lsiq_create1_dp_en))",
+        "      uisa_p2c_lsiq_pair_bypass_src_count[31:0] <= "
+        "uisa_p2c_lsiq_pair_bypass_src_count[31:0] + 32'b1;",
+        "    else",
+        "      uisa_p2c_lsiq_pair_bypass_src_count[31:0] <= "
+        "uisa_p2c_lsiq_pair_bypass_src_count[31:0];",
+        "  end",
+        "end",
+        "",
+        "final begin",
+        '  $display("UISA_P2CPAIR FINAL site=is_mux count=%0d errors=%0d",',
+        "           uisa_p2c_lsiq_pair_ismux_count[31:0], "
+        "uisa_p2c_lsiq_pair_ismux_err[31:0]);",
+        '  $display("UISA_P2CPAIR FINAL site=bypass_src count=%0d errors=%0d",',
+        "           uisa_p2c_lsiq_pair_bypass_src_count[31:0], "
+        "uisa_p2c_lsiq_pair_bypass_src_err[31:0]);",
+        "end",
+    ]
+    sites.append(Site(
+        name="lsiq.dp.create_mux",
+        role="dp",
+        anchor=[
+            "//----------------------------------------------------------",
+            "//                  Create Data for LSIQ",
+        ],
+        action="before",
+        new_lines=wrap_p2c(body, markers, "lsiq.dp.create_mux") + [""],
     ))
     return sites
 
+
+_LSIQ_RF_OUTPUT_LINES = {
+    3: {
+        "atomic": "assign idu_lsu_rf_pipe3_atomic            = pipe3_decd_atomic;",
+        "sign_extend": "assign idu_lsu_rf_pipe3_sign_extend       = pipe3_decd_sign_extend;",
+        "inst_type": "assign idu_lsu_rf_pipe3_inst_type[1:0]    = pipe3_decd_inst_type[1:0];",
+        "inst_size": "assign idu_lsu_rf_pipe3_inst_size[1:0]    = pipe3_decd_inst_size[1:0];",
+        "inst_fls": "assign idu_lsu_rf_pipe3_inst_fls          = pipe3_decd_inst_fls;",
+        "lsfifo": "assign idu_lsu_rf_pipe3_lsfifo            = pipe3_decd_lsfifo;",
+        "off_0_extend": "assign idu_lsu_rf_pipe3_off_0_extend      = pipe3_decd_off_0_extend;",
+        "inst_ldr": "assign idu_lsu_rf_pipe3_inst_ldr          = pipe3_decd_inst_ldr;",
+        "offset": "assign idu_lsu_rf_pipe3_offset[11:0]      = pipe3_decd_offset[11:0];",
+        "offset_plus": "assign idu_lsu_rf_pipe3_offset_plus[12:0] = pipe3_decd_offset_plus[12:0];",
+        "shift": "assign idu_lsu_rf_pipe3_shift[3:0]        = pipe3_decd_shift[3:0];",
+    },
+    4: {
+        "atomic": "assign idu_lsu_rf_pipe4_atomic               = pipe4_decd_atomic;",
+        "st": "assign idu_lsu_rf_pipe4_st                   = pipe4_decd_st;",
+        "inst_type": "assign idu_lsu_rf_pipe4_inst_type[1:0]       = pipe4_decd_inst_type[1:0];",
+        "inst_size": "assign idu_lsu_rf_pipe4_inst_size[1:0]       = pipe4_decd_inst_size[1:0];",
+        "fence_mode": "assign idu_lsu_rf_pipe4_fence_mode[3:0]      = pipe4_decd_fence_mode[3:0];",
+        "icc": "assign idu_lsu_rf_pipe4_icc                  = pipe4_decd_icc;",
+        "inst_flush": "assign idu_lsu_rf_pipe4_inst_flush           = pipe4_decd_inst_flush;",
+        "inst_mode": "assign idu_lsu_rf_pipe4_inst_mode[1:0]       = pipe4_decd_inst_mode[1:0];",
+        "inst_share": "assign idu_lsu_rf_pipe4_inst_share           = pipe4_decd_inst_share;",
+        "mmu_req": "assign idu_lsu_rf_pipe4_mmu_req              = pipe4_decd_mmu_req;",
+        "inst_fls": "assign idu_lsu_rf_pipe4_inst_fls             = pipe4_decd_inst_fls;",
+        "inst_str": "assign idu_lsu_rf_pipe4_inst_str             = pipe4_decd_inst_str;",
+        "lsfifo": "assign idu_lsu_rf_pipe4_lsfifo               = pipe4_decd_lsfifo;",
+        "off_0_extend": "assign idu_lsu_rf_pipe4_off_0_extend         = pipe4_decd_off_0_extend;",
+        "offset": "assign idu_lsu_rf_pipe4_offset[11:0]         = pipe4_decd_offset[11:0];",
+        "offset_plus": "assign idu_lsu_rf_pipe4_offset_plus[12:0]    = pipe4_decd_offset_plus[12:0];",
+        "shift": "assign idu_lsu_rf_pipe4_shift[3:0]           = pipe4_decd_shift[3:0];",
+        "sync_fence": "assign idu_lsu_rf_pipe4_sync_fence           = pipe4_decd_sync_fence;",
+    },
+}
+
+
+def _lsiq_rf_pconn(port: str, sig: str) -> str:
+    return f"  .{port:<16}({sig:<39}),"
+
+
+def _lsiq_rf_dp_sites(sp: QueueSpec, markers: bool) -> list[Site]:
+    """ct_idu_rf_dp.v: dual RF staging siblings, p3map/p4map + p3det/p4det,
+    field-table switch mux with 29 output wraps, §8b SC predicate override,
+    p4map cp0 inputs and ctrl_rf_pipe3/4_inst_vld ports."""
+    assert sp.key == "lsiq"
+    w = sp.width
+    wl = sp.width_last
+    sites: list[Site] = []
+    pipes = sp.staging_pipes
+    assert len(pipes) == 2
+
+    plist = []
+    for pipe in pipes:
+        plist.append(f"  {pipe.read_src},")
+    for pipe in pipes:
+        plist.append(f"  {pipe.inst_vld_strobe},")
+    sites.append(Site(
+        name="lsiq.rf_dp.port_list",
+        role="rf_dp",
+        anchor=["  viq1_xx_issue_en", ");"],
+        action="replace",
+        new_lines=[],
+        replace_with=wrap_p2c(plist, markers, "lsiq.rf_dp.port_list")
+        + ["  viq1_xx_issue_en", ");"],
+    ))
+
+    in_body = []
+    for pipe in pipes:
+        in_body.append(decl("input", _rng(wl), pipe.read_src, 57))
+    for pipe in pipes:
+        in_body.append(decl("input", "", pipe.inst_vld_strobe, 57))
+    sites.append(Site(
+        name="lsiq.rf_dp.inputs",
+        role="rf_dp",
+        anchor=["input   [162:0]  lsiq_dp_pipe4_issue_read_data;"],
+        action="after",
+        new_lines=wrap_p2c(in_body, markers, "lsiq.rf_dp.inputs"),
+    ))
+
+    decl_body = [
+        decl("reg", _rng(wl), pipe.payload_reg, 56) for pipe in pipes
+    ]
+    for pipe in pipes:
+        idx = pipe.pipe_idx
+        decl_body.append(decl("wire", "", f"uisa_p2c_lsiq_pipe{idx}_flush", 56))
+        for fspec in sp.decoded_fields[idx]:
+            width = fspec.width
+            decl_body.append(decl("wire", "" if width == 1 else f"[{width-1:<3}:0]",
+                                  f"uisa_p2c_p{idx}_uop_{fspec.field}", 56))
+        decl_body.append(decl("wire", "", f"uisa_p2c_p{idx}_type_viol", 56))
+        for fspec in sp.decoded_fields[idx]:
+            width = fspec.width
+            decl_body.append(decl("wire", "" if width == 1 else f"[{width-1:<3}:0]",
+                                  f"uisa_p2c_p{idx}_final_{fspec.field}", 56))
+        decl_body += [
+            decl("wire", "[31 :0]", f"uisa_p2c_p{idx}_det_compare_count", 56),
+            decl("wire", "[31 :0]", f"uisa_p2c_p{idx}_det_error_count", 56),
+            decl("wire", "[31 :0]", f"uisa_p2c_p{idx}_det_type_viol_count", 56),
+            decl("wire", "[31 :0]", f"uisa_p2c_p{idx}_det_masked_count", 56),
+        ]
+    sites.append(Site(
+        name="lsiq.rf_dp.decls",
+        role="rf_dp",
+        anchor=["reg     [162:0]  rf_pipe4_data;"],
+        action="after",
+        new_lines=wrap_p2c(decl_body, markers, "lsiq.rf_dp.decls"),
+    ))
+
+    for pipe in pipes:
+        idx = pipe.pipe_idx
+        staging = [
+            f"// {sp.pass_label}: sibling {w}-bit payload register with identical",
+            f"// {pipe.clk} / {pipe.data_enable} qualification as rf_pipe{idx}_data;",
+            "// shared gateclk issue enable drives the legacy clock; flush clears",
+            "// valid only.",
+            f"always @(posedge {pipe.clk} or negedge cpurst_b)",
+            "begin",
+            "  if(!cpurst_b)",
+            f"    {pipe.payload_reg}[{wl}:0]            <= {w}'b0;",
+            f"  else if({pipe.data_enable})",
+            f"    {pipe.payload_reg}[{wl}:0]            <= {pipe.read_src}[{wl}:0];",
+            "  else",
+            f"    {pipe.payload_reg}[{wl}:0]            <= {pipe.payload_reg}[{wl}:0];",
+            "end",
+        ]
+        anchor = [
+            f"    rf_pipe{idx}_data[LSIQ_WIDTH-1:0]  <= rf_pipe{idx}_data[LSIQ_WIDTH-1:0];",
+            "  end",
+            "end",
+            "",
+            "//----------------------------------------------------------",
+            "//                Source Pipeline Registers",
+        ]
+        sites.append(Site(
+            name=f"lsiq.rf_dp.pipe{idx}.staging",
+            role="rf_dp",
+            anchor=anchor,
+            action="replace",
+            new_lines=[],
+            replace_with=anchor[:3] + [""]
+            + wrap_p2c(staging, markers, f"lsiq.rf_dp.pipe{idx}.staging")
+            + ["", anchor[4], anchor[5]],
+        ))
+
+    for pipe in pipes:
+        idx = pipe.pipe_idx
+        fields = sp.decoded_fields[idx]
+        map_mod = f"ct_idu_uop_p{idx}map"
+        det_mod = f"ct_idu_uop_p{idx}det"
+        up = f"uisa_p2c_p{idx}_uop_"
+        fp = f"uisa_p2c_p{idx}_final_"
+        body = [
+            "//==========================================================",
+            f"//  {sp.pass_label}: pipe{idx} P2CX mapper / switch mux / detector",
+            "//==========================================================",
+            f"assign uisa_p2c_lsiq_pipe{idx}_flush = "
+            "rtu_idu_flush_fe || rtu_idu_flush_is;",
+            "",
+            f"{map_mod}  x_ct_idu_uop_p{idx}map (",
+            _lsiq_rf_pconn("p2cx", f"{pipe.payload_reg}[{wl}:0]"),
+        ]
+        if idx == 4:
+            body += [
+                _lsiq_rf_pconn("cp0_lsu_fencerw_broad_dis",
+                               "cp0_lsu_fencerw_broad_dis"),
+                _lsiq_rf_pconn("cp0_lsu_fencei_broad_dis",
+                               "cp0_lsu_fencei_broad_dis"),
+                _lsiq_rf_pconn("cp0_lsu_tlb_broad_dis",
+                               "cp0_lsu_tlb_broad_dis"),
+            ]
+        for fspec in fields:
+            width = fspec.width
+            body.append(_lsiq_rf_pconn(
+                fspec.field,
+                _with_range(f"{up}{fspec.field}", width),
+            ))
+        body.append(_lsiq_rf_pconn("type_viol", f"uisa_p2c_p{idx}_type_viol"))
+        body[-1] = body[-1].rstrip(",")
+        body += [
+            ");",
+            "",
+            "`ifdef UISA_P2C_SWITCH",
+        ]
+        for fspec in fields:
+            width = fspec.width
+            final_sig = _with_range(f"{fp}{fspec.field}", width)
+            uop_sig = _with_range(f"{up}{fspec.field}", width)
+            legacy_sig = _with_range(fspec.legacy_expr, width)
+            if fspec.override is not None:
+                body.append(
+                    f"assign {final_sig} = ({fspec.override.predicate}) ? "
+                    f"{legacy_sig} : {uop_sig};"
+                )
+            else:
+                body.append(f"assign {final_sig} = {uop_sig};")
+        body += ["`else"]
+        for fspec in fields:
+            width = fspec.width
+            final_sig = _with_range(f"{fp}{fspec.field}", width)
+            legacy_sig = _with_range(fspec.legacy_expr, width)
+            body.append(f"assign {final_sig} = {legacy_sig};")
+        body += [
+            "`endif",
+            "",
+            f"{det_mod}  x_ct_idu_uop_p{idx}det (",
+            _lsiq_rf_pconn("clk", "forever_cpuclk"),
+            _lsiq_rf_pconn("cpurst_b", "cpurst_b"),
+            _lsiq_rf_pconn("flush", f"uisa_p2c_lsiq_pipe{idx}_flush"),
+            _lsiq_rf_pconn("issue_vld", pipe.inst_vld_strobe),
+        ]
+        if idx == 4:
+            body += [
+                _lsiq_rf_pconn("legacy_atomic_pred", "pipe4_decd_atomic"),
+                _lsiq_rf_pconn("legacy_inst_type_pred",
+                               "pipe4_decd_inst_type[1:0]"),
+            ]
+        for fspec in fields:
+            width = fspec.width
+            body += [
+                _lsiq_rf_pconn(f"legacy_{fspec.field}",
+                               _with_range(fspec.legacy_expr, width)),
+                _lsiq_rf_pconn(f"uop_{fspec.field}",
+                               _with_range(f"{up}{fspec.field}", width)),
+                _lsiq_rf_pconn(f"final_{fspec.field}",
+                               _with_range(f"{fp}{fspec.field}", width)),
+            ]
+        body += [
+            _lsiq_rf_pconn("type_viol", f"uisa_p2c_p{idx}_type_viol"),
+            _lsiq_rf_pconn("compare_count",
+                           f"uisa_p2c_p{idx}_det_compare_count[31:0]"),
+            _lsiq_rf_pconn("error_count",
+                           f"uisa_p2c_p{idx}_det_error_count[31:0]"),
+            _lsiq_rf_pconn("type_viol_count",
+                           f"uisa_p2c_p{idx}_det_type_viol_count[31:0]"),
+            _lsiq_rf_pconn("masked_count",
+                           f"uisa_p2c_p{idx}_det_masked_count[31:0]"),
+            ");",
+        ]
+        body[-2] = body[-2].rstrip(",")
+        body += [
+            "",
+            f"wire _uisa_p2c_rf_p{idx}_unused_ok = &{{1'b0, "
+            f"uisa_p2c_p{idx}_det_error_count,",
+            f"                                  uisa_p2c_p{idx}_det_compare_count,",
+            f"                                  uisa_p2c_p{idx}_det_type_viol_count,",
+            f"                                  uisa_p2c_p{idx}_det_masked_count}};",
+        ]
+        if idx == 3:
+            anchor = ["assign pipe3_decd_opcode[31:0]  = rf_pipe3_data[LSIQ_OPCODE:LSIQ_OPCODE-31];"]
+        else:
+            anchor = ["assign pipe4_decd_dst_preg[6:0]         = rf_pipe4_data[LSIQ_DST_PREG:LSIQ_DST_PREG-6];"]
+        sites.append(Site(
+            name=f"lsiq.rf_dp.pipe{idx}.mapper_mux_det",
+            role="rf_dp",
+            anchor=anchor,
+            action="after",
+            new_lines=wrap_p2c(body, markers,
+                               f"lsiq.rf_dp.pipe{idx}.mapper_mux_det"),
+        ))
+
+    for pipe in pipes:
+        idx = pipe.pipe_idx
+        for fspec in sp.decoded_fields[idx]:
+            legacy_line = _LSIQ_RF_OUTPUT_LINES[idx][fspec.field]
+            new_line = legacy_line.replace(
+                f"pipe{idx}_decd_{fspec.field}",
+                f"uisa_p2c_p{idx}_final_{fspec.field}",
+            )
+            assert new_line != legacy_line, fspec.field
+            sites.append(Site(
+                name=f"lsiq.rf_dp.pipe{idx}.wrap_{fspec.field}",
+                role="rf_dp",
+                anchor=[legacy_line],
+                action="replace",
+                new_lines=[],
+                replace_with=_ifdef_else_block_p2c(
+                    [new_line], [legacy_line], markers,
+                    f"lsiq.rf_dp.pipe{idx}.wrap_{fspec.field}",
+                ),
+            ))
+    return sites
+
+
+def _lsiq_top_sites(markers: bool) -> list[Site]:
+    """ct_idu_top.v: LSIQ payload/bypass wiring, rf_dp frame connections and
+    ctrl_rf_pipe3/4_inst_vld sources from idu_lsu_rf_pipe3/4_gateclk_sel."""
+    sites: list[Site] = []
+    wl = 83
+
+    sites.append(Site(
+        name="top.p2c.include",
+        role="top",
+        anchor=["// &ModuleBeg; @24"],
+        action="before",
+        new_lines=wrap_p2c(['`include "uisa_defs.v"'],
+                           markers, "top.p2c.include") + [""],
+    ))
+
+    wire_body = [
+        decl("wire", _rng(wl), "uisa_p2c_lsiq_bypass", 57),
+        decl("wire", _rng(wl), "uisa_p2c_lsiq_create0", 57),
+        decl("wire", _rng(wl), "uisa_p2c_lsiq_create1", 57),
+        decl("wire", _rng(wl), "uisa_p2c_lsiq_issue_read_pipe3", 57),
+        decl("wire", _rng(wl), "uisa_p2c_lsiq_issue_read_pipe4", 57),
+    ]
+    sites.append(Site(
+        name="top.p2c.wires",
+        role="top",
+        anchor=["wire             dp_biq_create_src0_rdy_for_bypass;"],
+        action="before",
+        new_lines=wrap_p2c(wire_body, markers, "top.p2c.wires"),
+    ))
+
+    sites.append(Site(
+        name="top.p2c.is_dp_conns",
+        role="top",
+        anchor=[
+            conn("dp_aiq_sdiq_create1_src_sel", "dp_aiq_sdiq_create1_src_sel"),
+            conn("dp_biq_bypass_data", "dp_biq_bypass_data"),
+            conn("dp_biq_create0_data", "dp_biq_create0_data"),
+            conn("dp_biq_create1_data", "dp_biq_create1_data"),
+        ],
+        action="after",
+        new_lines=wrap_p2c([
+            conn("dp_lsiq_bypass_p2c", "uisa_p2c_lsiq_bypass"),
+            conn("dp_lsiq_create0_p2c", "uisa_p2c_lsiq_create0"),
+            conn("dp_lsiq_create1_p2c", "uisa_p2c_lsiq_create1"),
+        ], markers, "top.p2c.is_dp_conns"),
+    ))
+
+    lsiq_anchor = [
+        conn("lsiq_dp_pipe3_issue_entry", "lsiq_dp_pipe3_issue_entry"),
+        conn("lsiq_dp_pipe3_issue_read_data", "lsiq_dp_pipe3_issue_read_data"),
+        conn("lsiq_dp_pipe4_issue_entry", "lsiq_dp_pipe4_issue_entry"),
+        conn("lsiq_dp_pipe4_issue_read_data", "lsiq_dp_pipe4_issue_read_data"),
+    ]
+    sites.append(Site(
+        name="top.p2c.is_lsiq_conns",
+        role="top",
+        anchor=lsiq_anchor,
+        action="after",
+        new_lines=wrap_p2c([
+            conn("dp_lsiq_bypass_p2c", "uisa_p2c_lsiq_bypass"),
+            conn("dp_lsiq_create0_p2c", "uisa_p2c_lsiq_create0"),
+            conn("dp_lsiq_create1_p2c", "uisa_p2c_lsiq_create1"),
+            conn("lsiq_dp_pipe3_issue_read_p2c",
+                 "uisa_p2c_lsiq_issue_read_pipe3"),
+            conn("lsiq_dp_pipe4_issue_read_p2c",
+                 "uisa_p2c_lsiq_issue_read_pipe4"),
+        ], markers, "top.p2c.is_lsiq_conns"),
+    ))
+
+    rf_anchor = [
+        conn("lsiq_dp_pipe3_issue_entry", "lsiq_dp_pipe3_issue_entry",
+             port_w=39, sig_w=38),
+        conn("lsiq_dp_pipe3_issue_read_data", "lsiq_dp_pipe3_issue_read_data",
+             port_w=39, sig_w=38),
+        conn("lsiq_dp_pipe4_issue_entry", "lsiq_dp_pipe4_issue_entry",
+             port_w=39, sig_w=38),
+        conn("lsiq_dp_pipe4_issue_read_data", "lsiq_dp_pipe4_issue_read_data",
+             port_w=39, sig_w=38),
+    ]
+    sites.append(Site(
+        name="top.p2c.rf_dp_conns",
+        role="top",
+        anchor=rf_anchor,
+        action="after",
+        new_lines=wrap_p2c([
+            conn("lsiq_dp_pipe3_issue_read_p2c",
+                 "uisa_p2c_lsiq_issue_read_pipe3", port_w=39, sig_w=38),
+            conn("lsiq_dp_pipe4_issue_read_p2c",
+                 "uisa_p2c_lsiq_issue_read_pipe4", port_w=39, sig_w=38),
+            conn("ctrl_rf_pipe3_inst_vld", "idu_lsu_rf_pipe3_gateclk_sel",
+                 port_w=39, sig_w=38),
+            conn("ctrl_rf_pipe4_inst_vld", "idu_lsu_rf_pipe4_gateclk_sel",
+                 port_w=39, sig_w=38),
+        ], markers, "top.p2c.rf_dp_conns"),
+    ))
+
+    proj_body = [
+        "// Pass 2c LSIQ reuses the shared Pass 2b 84-bit P2BX projection",
+        "// (uisa_p2b_ir0..3); P2C only adds LSIQ transport wiring above.",
+        "wire _uisa_p2c_lsiq_unused_ok = &{1'b0, uisa_p2c_lsiq_bypass,",
+        "                                  uisa_p2c_lsiq_create0,",
+        "                                  uisa_p2c_lsiq_create1,",
+        "                                  uisa_p2c_lsiq_issue_read_pipe3,",
+        "                                  uisa_p2c_lsiq_issue_read_pipe4};",
+    ]
+    sites.append(Site(
+        name="top.p2c.projection",
+        role="top",
+        anchor=["// &ModuleEnd; @269"],
+        action="before",
+        new_lines=wrap_p2c(proj_body, markers, "top.p2c.projection") + [""],
+    ))
+    return sites
 
 # ---------------------------------------------------------------------------
 # top-level (ct_idu_top.v) legacy + Pass 2b wiring sites
@@ -3314,107 +4675,261 @@ def run_emit_all(baseline_ref: str, baseline_dir: Path | None,
     return 0
 
 
-def generate_lsiq_poc(sp: QueueSpec, baseline_ref: str,
+LSIQ_GEN_FILES = [
+    "ct_idu_is_dp.v",
+    "ct_idu_is_pipe_entry.v",
+    "ct_idu_is_lsiq.v",
+    "ct_idu_is_lsiq_entry.v",
+    "ct_idu_rf_dp.v",
+    "ct_idu_top.v",
+]
+
+
+def build_lsiq_final_sites(markers: bool = True) -> dict[str, list[Site]]:
+    """Final-state site table for the LSIQ (Pass 2c) generated tree."""
+    base = build_all_sites(markers)
+    lsiq = QUEUE_SPECS["lsiq"]
+    return {
+        "ct_idu_is_dp.v": base["ct_idu_is_dp.v"] + _lsiq_dp_sites(lsiq, markers),
+        "ct_idu_is_pipe_entry.v": base["ct_idu_is_pipe_entry.v"],
+        "ct_idu_is_lsiq.v": _lsiq_iq_sites(lsiq, markers),
+        "ct_idu_is_lsiq_entry.v": _lsiq_entry_sites(lsiq, markers),
+        "ct_idu_rf_dp.v": base["ct_idu_rf_dp.v"] + _lsiq_rf_dp_sites(lsiq, markers),
+        "ct_idu_top.v": base["ct_idu_top.v"] + _lsiq_top_sites(markers),
+    }
+
+
+def generate_lsiq_all(sp: QueueSpec, baseline_ref: str,
                       baseline_dir: Path | None,
-                      markers: bool) -> tuple[str, list[Site]]:
-    """Generate the ct_idu_is_lsiq.v PoC slice from the pristine baseline."""
-    rel = str(VENDOR_REL_DIR / sp.files["iq"])
-    base_text = load_baseline(rel, baseline_ref, baseline_dir)
-    sites = _lsiq_issue_mux_poc_sites(sp, markers)
-    gen_text = _generate_from_sites(sp.files["iq"], base_text, sites)
-    return gen_text, sites
+                      markers: bool) -> dict[str, tuple[str, list[Site]]]:
+    site_map = build_lsiq_final_sites(markers)
+    out: dict[str, tuple[str, list[Site]]] = {}
+    for fname in LSIQ_GEN_FILES:
+        rel = str(VENDOR_REL_DIR / fname)
+        base_text = load_baseline(rel, baseline_ref, baseline_dir)
+        gen_text = _generate_from_sites(fname, base_text, site_map[fname])
+        out[fname] = (gen_text, site_map[fname])
+    return out
 
 
-def run_emit_lsiq_poc(sp: QueueSpec, baseline_ref: str,
-                      baseline_dir: Path | None, out_dir: Path | None,
-                      markers: bool) -> int:
+def validate_lsiq_generated(gen: dict[str, tuple[str, list[Site]]]) -> list[str]:
+    """Structural capability coverage checks on generated LSIQ output."""
+    errors: list[str] = []
+    sp = QUEUE_SPECS["lsiq"]
+
+    iq = gen["ct_idu_is_lsiq.v"][0]
+    iq_lo = iq.find("site=lsiq.issue_read_and_assert")
+    iq_hi = iq.find("// END-DO-NOT-EDIT site=lsiq.issue_read_and_assert")
+    iq_blk = iq[iq_lo:iq_hi] if iq_lo >= 0 and iq_hi > iq_lo else iq
+    for port in sp.issue_ports:
+        sel = f"case ({port.entry_issue_en}[11:0])"
+        if iq_blk.count(sel) != 2:
+            errors.append(f"lsiq: expected 2 {sel!r} in generated issue block, got {iq_blk.count(sel)}")
+        for i in range(sp.entries):
+            arm = f"12'h{1 << i:03x}:"
+            if arm not in iq:
+                errors.append(f"lsiq/{port.key}: missing one-hot arm {arm}")
+        if f"UISA_P2CPAIR FINAL site=issue pipe={port.key}" not in iq:
+            errors.append(f"lsiq/{port.key}: missing issue FINAL line")
+        if f"UISA_P2CPAIR FINAL site=bypass pipe={port.key}" not in iq:
+            errors.append(f"lsiq/{port.key}: missing bypass FINAL line")
+        if f"UISA_P2CPAIR FINAL site=replay pipe={port.key}" not in iq:
+            errors.append(f"lsiq/{port.key}: missing replay FINAL line")
+        if f"assign {port.dp_read_p2c}[83:0]" not in iq:
+            errors.append(f"lsiq/{port.key}: missing sibling issue read assign")
+        if sp.issue_ports[0].key == port.key:
+            if "dp_lsiq_create0_load" not in iq:
+                errors.append("lsiq: missing pipe3 bypass dispatch load term")
+        else:
+            if "dp_lsiq_create0_store" not in iq:
+                errors.append("lsiq: missing pipe4 bypass dispatch store term")
+    if "case (lsiq_entry_issue_en[11:0])" in iq:
+        errors.append("lsiq: must not select mux on lsiq_entry_issue_en")
+    for needle in ("rtu_yy_xx_flush", "site=bypass_mutex", "site=create",
+                   "site=replay", "lsiq_entry_lsu_frz_clr",
+                   "assign uisa_p2c_lsiq_pair_clr = rtu_idu_flush_fe || "
+                   "rtu_idu_flush_is || rtu_yy_xx_flush;"):
+        if needle not in iq:
+            errors.append(f"lsiq: missing {needle!r}")
+    for i in range(sp.entries):
+        if f".x_lsu_frz_clr                          (lsiq_entry{i}_lsu_frz_clr" not in iq:
+            # spacing-independent fallback
+            if f"(lsiq_entry{i}_lsu_frz_clr" not in iq:
+                errors.append(f"lsiq: entry{i} missing x_lsu_frz_clr connection")
+        if f"UISA_P2CPAIR FINAL site=stable" not in iq:
+            errors.append("lsiq: missing stable FINAL line")
+            break
+    if iq.count(f"{{{sp.width}{{1'bx}}}}") < 4:
+        errors.append("lsiq: missing 84-bit default x mux arms")
+
+    ent = gen["ct_idu_is_lsiq_entry.v"][0]
+    for needle in ("x_lsu_frz_clr", "assign x_lsu_frz_clr = lsu_frz_clr;",
+                   "x_create_p2c", "p2c[83:0]",
+                   "uisa_p2c_lsiq_stable_prev_hold <= vld && !x_create_dp_en;",
+                   "uisa_p2c_lsiq_freeze_prev_hold <= frz && !x_create_en && "
+                   "!x_create_dp_en", "!lsu_frz_clr",
+                   "uisa_p2c_lsiq_entry_cnt_o", "uisa_p2c_lsiq_stable_err_o"):
+        if needle not in ent:
+            errors.append(f"entry: missing {needle!r}")
+    if "always @(posedge create_clk or negedge cpurst_b)" not in ent:
+        errors.append("entry: missing create_clk staging block")
+    if "x_create_dp_en" not in ent:
+        errors.append("entry: missing x_create_dp_en qualification")
+
+    dp = gen["ct_idu_is_dp.v"][0]
+    for needle in ("assign dp_lsiq_bypass_p2c[83:0] = is_lsiq_create0_p2c[83:0];",
+                   "UISA_P2CPAIR FINAL site=is_mux",
+                   "UISA_P2CPAIR FINAL site=bypass_src",
+                   "dp_lsiq_bypass_p2c[83:0] !== is_lsiq_create0_p2c[83:0]",
+                   "ctrl_lsiq_create0_gateclk_en", "ctrl_lsiq_create1_gateclk_en"):
+        if needle not in dp:
+            errors.append(f"dp: missing {needle!r}")
+    # create1 sel==0 must be invalid x (no 2'd0 arm in create1 case block)
+    dp_gen_pos = dp.find("site=lsiq.dp.create_mux")
+    dp_gen = dp[dp_gen_pos:] if dp_gen_pos >= 0 else dp
+    c1_sel = "case(ctrl_dp_is_dis_lsiq_create1_sel[1:0])"
+    pos = dp_gen.find(c1_sel)
+    if pos < 0:
+        errors.append("dp: missing create1 selection case")
+    else:
+        block = dp_gen[pos: dp_gen.find("endcase", pos)]
+        if "2'd0:" in block:
+            errors.append("dp: create1 sel==0 must be invalid (no 2'd0 arm)")
+        if "default:" not in block or "{84{1'bx}}" not in block:
+            errors.append("dp: create1 default must be 84-bit x")
+    c0_sel = "case(ctrl_dp_is_dis_lsiq_create0_sel[1:0])"
+    c0pos = dp_gen.find(c0_sel)
+    if c0pos < 0:
+        errors.append("dp: missing create0 selection case")
+    else:
+        c0block = dp_gen[c0pos: dp_gen.find("endcase", c0pos)]
+        for arm in ("2'd0:", "2'd1:", "2'd2:", "2'd3:"):
+            if arm not in c0block:
+                errors.append(f"dp: create0 missing {arm}")
+
+    rf = gen["ct_idu_rf_dp.v"][0]
+    for idx, fields in sp.decoded_fields.items():
+        if f"ct_idu_uop_p{idx}map  x_ct_idu_uop_p{idx}map (" not in rf:
+            errors.append(f"rf_dp: missing p{idx}map instance")
+        if f"ct_idu_uop_p{idx}det  x_ct_idu_uop_p{idx}det (" not in rf:
+            errors.append(f"rf_dp: missing p{idx}det instance")
+        if f"uisa_p2c_p{idx}_type_viol" not in rf:
+            errors.append(f"rf_dp: missing p{idx} type_viol net")
+        for fspec in fields:
+            fld = fspec.field
+            if f"uisa_p2c_p{idx}_uop_{fld}" not in rf:
+                errors.append(f"rf_dp: missing p{idx} mapper field {fld}")
+            if f"uisa_p2c_p{idx}_final_{fld}" not in rf:
+                errors.append(f"rf_dp: missing p{idx} final field {fld}")
+            wrapped = (f"assign idu_lsu_rf_pipe{idx}_{fld}"
+                       in rf)
+            if not wrapped:
+                errors.append(f"rf_dp: missing p{idx} output wrap {fld}")
+            # new wrapped line must mention final field
+            if not any(f"idu_lsu_rf_pipe{idx}_{fld}" in ln
+                       and f"uisa_p2c_p{idx}_final_{fld}" in ln
+                       for ln in rf.splitlines()):
+                errors.append(f"rf_dp: output wrap {idx}.{fld} not switched to final")
+    for idx, pipe in ((3, sp.staging_pipes[0]), (4, sp.staging_pipes[1])):
+        for needle in (f"{pipe.payload_reg};",
+                       f"always @(posedge {pipe.clk} or negedge cpurst_b)",
+                       f"else if({pipe.data_enable})",
+                       f"<= {pipe.read_src}[83:0];"):
+            if needle not in rf:
+                errors.append(f"rf_dp: staging pipe{idx} missing {needle!r}")
+    if "`ifdef UISA_P2C_SWITCH" not in rf:
+        errors.append("rf_dp: missing UISA_P2C_SWITCH switch mux")
+    for needle in ("cp0_lsu_fencerw_broad_dis", "cp0_lsu_fencei_broad_dis",
+                   "cp0_lsu_tlb_broad_dis", "ctrl_rf_pipe3_inst_vld",
+                   "ctrl_rf_pipe4_inst_vld", "legacy_atomic_pred",
+                   "legacy_inst_type_pred"):
+        if needle not in rf:
+            errors.append(f"rf_dp: missing {needle!r}")
+    pred = "(pipe4_decd_atomic && (pipe4_decd_inst_type == 2'b01))"
+    if rf.count(pred) < 3:
+        errors.append("rf_dp: SC override predicate must guard 3 pipe4 fields")
+
+    top = gen["ct_idu_top.v"][0]
+    for needle in ("uisa_p2c_lsiq_bypass", "uisa_p2c_lsiq_create0",
+                   "uisa_p2c_lsiq_create1", "uisa_p2c_lsiq_issue_read_pipe3",
+                   "uisa_p2c_lsiq_issue_read_pipe4",
+                   "dp_lsiq_bypass_p2c", "dp_lsiq_create0_p2c",
+                   "dp_lsiq_create1_p2c",
+                   "lsiq_dp_pipe3_issue_read_p2c",
+                   "lsiq_dp_pipe4_issue_read_p2c",
+                   "ctrl_rf_pipe3_inst_vld", "ctrl_rf_pipe4_inst_vld",
+                   "idu_lsu_rf_pipe3_gateclk_sel",
+                   "idu_lsu_rf_pipe4_gateclk_sel"):
+        if needle not in top:
+            errors.append(f"top: missing {needle!r}")
+    return errors
+
+
+def run_emit_lsiq(sp: QueueSpec, baseline_ref: str,
+                  baseline_dir: Path | None, out_dir: Path | None,
+                  markers: bool) -> int:
     try:
-        gen_text, sites = generate_lsiq_poc(sp, baseline_ref, baseline_dir,
-                                            markers)
+        gen = generate_lsiq_all(sp, baseline_ref, baseline_dir, markers)
     except AnchorError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    fname = sp.files["iq"]
-    if out_dir is not None:
-        dest = out_dir / fname
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(gen_text)
-        print(f"WROTE {dest} ({len(sites)} PoC sites)")
-    else:
-        rel = str(VENDOR_REL_DIR / fname)
-        base_text = load_baseline(rel, baseline_ref, baseline_dir)
-        diff = difflib.unified_diff(
-            base_text.splitlines(), gen_text.splitlines(),
-            fromfile=f"baseline/{fname}", tofile=f"generated/{fname}",
-            lineterm="")
-        for line in diff:
-            print(line)
+    for fname in LSIQ_GEN_FILES:
+        gen_text, sites = gen[fname]
+        if out_dir is not None:
+            dest = out_dir / fname
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(gen_text)
+            print(f"WROTE {dest} ({len(sites)} sites)")
+        else:
+            rel = str(VENDOR_REL_DIR / fname)
+            base_text = load_baseline(rel, baseline_ref, baseline_dir)
+            diff = difflib.unified_diff(
+                base_text.splitlines(), gen_text.splitlines(),
+                fromfile=f"baseline/{fname}", tofile=f"generated/{fname}",
+                lineterm="")
+            for line in diff:
+                print(line)
     return 0
 
 
-def run_check_lsiq_poc(sp: QueueSpec, baseline_ref: str,
-                       baseline_dir: Path | None, target_dir: Path | None,
-                       markers: bool) -> int:
-    """Validate the LSIQ PoC slice structurally (uses anchors exactly once).
-
-    If a generated tree is supplied via --target-dir and contains a UISA_P2C
-    block for ct_idu_is_lsiq.v, also require byte-exact equality.
-    """
+def run_check_lsiq(sp: QueueSpec, baseline_ref: str,
+                   baseline_dir: Path | None, target_dir: Path | None,
+                   markers: bool) -> int:
     try:
-        gen_text, sites = generate_lsiq_poc(sp, baseline_ref, baseline_dir,
-                                            markers)
+        gen = generate_lsiq_all(sp, baseline_ref, baseline_dir, markers)
     except AnchorError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    errors: list[str] = []
-    marker_start = ("// DO-NOT-EDIT: generated by core/generator/vendor_surgery.py "
-                    "site=lsiq.poc.issue_read_mux")
-    marker_end = "// END-DO-NOT-EDIT site=lsiq.poc.issue_read_mux"
-    lo = gen_text.find(marker_start)
-    hi = gen_text.find(marker_end, lo + 1)
-    if lo < 0 or hi < 0:
-        print("ERROR: generated LSIQ read-mux block markers missing",
-              file=sys.stderr)
-        return 2
-    block = gen_text[lo:hi]
-    for port in sp.issue_ports:
-        sel = f"case ({port.entry_issue_en}[11:0])"
-        if block.count(sel) != 2:
-            errors.append(f"{port.key}: expected 2 {sel!r} blocks, "
-                          f"got {block.count(sel)}")
-        for i in range(sp.entries):
-            arm = f"12'h{1 << i:03x}:"
-            if arm not in block:
-                errors.append(f"{port.key}: missing one-hot arm {arm}")
-        if f"UISA_P2CPAIR FINAL site=issue pipe={port.key}" not in block:
-            errors.append(f"{port.key}: missing FINAL line")
-        if f"&& {port.xx_issue_en}" not in block:
-            errors.append(f"{port.key}: missing issue enable {port.xx_issue_en}")
-    if "case (lsiq_entry_issue_en[11:0])" in block:
-        errors.append("generated slice must not select on lsiq_entry_issue_en")
-    if block.count(f"{{{sp.width}{{1'bx}}}}") < 4:
-        errors.append("missing 84-bit default x mux arms")
+    errors = validate_lsiq_generated(gen)
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
         return 2
-    fname = sp.files["iq"]
-    target_path = (target_dir / fname) if target_dir is not None else None
-    if target_path is not None and target_path.exists():
+    drift = False
+    for fname in LSIQ_GEN_FILES:
+        gen_text, sites = gen[fname]
+        target_path = (target_dir / fname) if target_dir is not None else None
+        if target_path is None or not target_path.exists():
+            print(f"OK   {fname}: {len(sites)} sites, structural invariants "
+                  "verified (LSIQ P2C)")
+            continue
         actual_text = target_path.read_text()
-        if "`ifdef UISA_P2C" in actual_text:
-            if actual_text == gen_text:
-                print(f"OK   {fname}: {len(sites)} PoC sites, byte-identical")
-            else:
-                print(f"DRIFT {fname}: PoC output differs from target")
-                return 1
+        if actual_text == gen_text:
+            print(f"OK   {fname}: {len(sites)} sites, byte-identical")
+        elif "`ifdef UISA_P2C" in actual_text:
+            drift = True
+            print(f"DRIFT {fname}: {len(sites)} sites")
+            a = gen_text.splitlines()
+            b = actual_text.splitlines()
+            diff = list(difflib.unified_diff(
+                a, b, fromfile=f"generated/{fname}", tofile=f"tree/{fname}",
+                lineterm=""))
+            for line in diff[:200]:
+                print(line)
         else:
-            print(f"OK   {fname}: {len(sites)} PoC sites, structural invariants "
-                  "verified (dual 12:1 read mux)")
-    else:
-        print(f"OK   {fname}: {len(sites)} PoC sites, structural invariants "
-              "verified (dual 12:1 read mux)")
-    return 0
+            print(f"OK   {fname}: {len(sites)} sites, structural invariants "
+                  "verified (LSIQ P2C not applied to target)")
+    return 1 if drift else 0
 
 
 def run_check(sp: QueueSpec, baseline_ref: str, baseline_dir: Path | None,
@@ -3505,11 +5020,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             markers = (sp.markers if args.markers == "auto"
                        else (args.markers == "on"))
             if args.check:
-                return run_check_lsiq_poc(sp, args.baseline_ref,
-                                          args.baseline_dir, args.target_dir,
-                                          markers)
-            return run_emit_lsiq_poc(sp, args.baseline_ref, args.baseline_dir,
-                                     args.out, markers)
+                return run_check_lsiq(sp, args.baseline_ref,
+                                      args.baseline_dir, args.target_dir,
+                                      markers)
+            return run_emit_lsiq(sp, args.baseline_ref, args.baseline_dir,
+                                 args.out, markers)
         if args.queue in ("all", "aiq0", "aiq1"):
             # AIQ0/AIQ1 share dp/rf_dp/pipe_entry/top with each other and with
             # the legacy BIQ reproduction; validate the combined final state.
