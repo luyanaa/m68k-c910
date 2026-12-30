@@ -116,7 +116,7 @@ AQ/RL 位 `attrs[4]/attrs[5]` 保留在 canonical 中（decoder 不输出，
 | `ST` | sb/sh/sw/sd、c.sw/c.sd、srb..surd 整数索引 | 0 | 1 | 00 | `opsz[1:0]` | 1 | 0 | `attrs[10]` | `!COMP_SP` | `attrs[6]` | `imm[11:0]` | `4'b1 << ext_func[1:0]` |
 | `ST_FP` | fsh/fsw/fsd、c.fsd/c.fsdsp、fsrw/fsrd/fsurw/fsurd | 0 | 1 | 00 | `opsz[1:0]` | 1 | 1 | `attrs[10]` | `!COMP_SP` | `attrs[6]` | `imm[11:0]` | `4'b1 << ext_func[1:0]` |
 | `ST_EXCL` | sc.w/sc.d（SC piece，role=4） | 1 | 1 | 01 | `opsz[1:0]` | 1 | 0 | 0 | 0 | 0 | 0 | `4'b0001` |
-| `ST_AMO` | amoswap/amoadd/.../amoadd `.w/.d` store-half（role=7） | 1 | 1 | 00 | `opsz[1:0]` | 0 | 0 | 0 | 0 | 0 | 0 | `4'b0001` |
+| `ST_AMO` | amoswap/amoadd/.../amomaxu `.w/.d` store-half（role=7） | 1 | 1 | 00 | `opsz[1:0]` | 0 | 0 | 0 | 0 | 0 | 0 | `4'b0001` |
 
 公共零值（本表未列）：`fence_mode=0`、`icc=0`、`inst_flush=0`、
 `inst_mode=0`、`inst_share=0`、`sync_fence=0`。
@@ -132,7 +132,7 @@ switch mux 必须保留 legacy dst_preg 通路（§8b）。
 | `FENCE` | fence | 0 | 0 | 01 | 00 | 00 | `any(imm[7],imm[5],imm[3],imm[1]) ? 4'b1111 : 4'b1100` | 0 | 0 | `!cp0_lsu_fencerw_broad_dis` | 0 | 1 | 0 | `4'b1` | 0 |
 | `FENCE_I` | fence.i | 0 | 0 | 01 | 00 | 00 | 0 | 1 | 0 | `!cp0_lsu_fencei_broad_dis` | 0 | 0 | 0 | `4'b1` | 0 |
 | `SFENCE` | sfence.vma | 0 | 0 | 00 | 00 | `ext_func[1:0]` | 0 | 1 | 0 | `!cp0_lsu_tlb_broad_dis` | 0 | 0 | 0 | `4'b1` | 0 |
-| `CACHEOP` | 22 条 dcache/icache/l2cache 行（见下） | 0 | 0 | 表派生 | 表派生 | 表派生 | 0 | 1 | 0 | `attrs[4]`（=表派生） | `attrs[8]`（=表派生） | 0 | 0 | `4'b1` | 0 |
+| `CACHEOP` | 21 条 dcache/icache/l2cache 行（见下；另 4 条 DRAIN 行合计 25 行） | 0 | 0 | 表派生 | 表派生 | 表派生 | 0 | 1 | 0 | `attrs[4]`（=表派生） | `attrs[8]`（=表派生） | 0 | 0 | `4'b1` | 0 |
 | `DRAIN` | sync / sync.s / sync.i / sync.is | 0 | 0 | 00 | 00 | 00 | `4'b1111` | 0 | `attrs[5]`（flush=1 for sync.i/is） | `attrs[4]`（share=1 for sync.s/is） | 0 | 1 | 0 | `4'b1` | 0 |
 
 **cache/sync 表派生规则（oracle Q1-6 冻结说明）**：`CACHEOP`/`DRAIN` 的

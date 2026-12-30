@@ -1,8 +1,10 @@
 # INTEGRATION4 契约：Pass 2c pipe3/pipe4（LSIQ 双发射口）控制面 cutover
 
-状态：**草案 v0.4（2026-12-30）**，未冻结，待 oracle 复审。v0.4：§2 P2CX
-编码规则（lane 2c-A 证据闭环）、§4 掩蔽语义裁决落文、§5 端口冻结、
-§6 0.49M 穷举架构冻结；冻结前置 2c-A ✅ / 2c-G ✅（§9-2/3 已闭合待确认）。冻结前置条件见 §9。
+状态：**草案 v0.5（2026-12-30）**，未冻结。v0.5：oracle 复审
+FREEZE-WITH-AMENDMENTS 修订全落——§1.1-5/6 掩蔽矛盾消除、§3 事实修正、
+§5 detector 显式端口冻结、§6 计数精确化+bypass/replay 断言闭合、
+§7/§10 覆盖清单合一、§8b 谓词 legacy 域化、§9/§10 状态一致化。
+**残余冻结门**：shadow monitor 回归证据（§9-4，在飞）。冻结前置条件见 §9。
 本契约格式沿用 INTEGRATION2/3 模板。Pass 2a（pipe2）与 2b（pipe0+1）均已
 signoff（tag `pass2a-phase1-signoff`、`pass2b-signoff`），其 oracle 先例
 全部适用，不重复抄写，引用 `INTEGRATION2-CONTRACT.md` §7 与
@@ -15,11 +17,11 @@ shift/sign_extend/fls/ldr/str/lsfifo/off_0_extend/fence_mode/icc/inst_mode/
 inst_flush/inst_share/mmu_req/sync_fence 等 LSU 控制载荷）从 opcode 依赖切换为
 canonical 载荷供给；双模式构建；LSIQ 载荷传输 + 双 mapper + 双 detector；
 穷举/变异/矩阵/trace 证据链。
-**不做**：`dst_preg` 物理 tag 路径本身（SC 元数据歧义见 §8，本 pass 保留
-legacy 路径并文档化）；SDIQ（27bit 无 opcode 无 decoder）；pipe6/7；
+**不做**：`dst_preg` 物理 tag 路径本身（SC 侧信道已 E15 终裁见 §8，本 pass
+保留 legacy 路径并掩蔽比对）；SDIQ（27bit 无 opcode 无 decoder）；pipe6/7；
 opcode 字段删除；legacy decoder 删除；LSU 内部行为变更；时序签核。
 
-## 1. 切割面（待 R lane 侦察核对后冻结）
+## 1. 切割面（R lane recon 核对完成 ✅）
 
 ### pipe3（load 地址路径，LSU ld_ag）
 
@@ -72,7 +74,7 @@ opcode 字段删除；legacy decoder 删除；LSU 内部行为变更；时序签
    穷举证明必须对受影响行（FENCE/FENCE_I/SFENCE）覆盖**全部 8 种 cp0 组合**。
    ⚠ 修正：cp0 输入是一类**新的** mapper 输入，pipe0 expt_vld 先例不成立
    （pipe3/4 无 expt 等价物——R recon C12 确认）。
-2. **SC dst_preg 元数据**（recon §8.3c-1，**E15 已终裁**）：sc.w/sc.d 的
+2. **SC dst_preg 元数据**（**E15 已终裁**）：sc.w/sc.d 的
    icc/inst_mode/fence_mode 取自物理分配 tag 位——**有意的物理 tag 侧信道
    传输**（非陈迹非误用；LSU/wmb 重拼用于 SC 写回，详见 §8）。处置见 §8/§8b。
 3. **fence/cache/sync 复合子操作编码**：pipe4 无单一 op 选择器，操作语义
@@ -94,10 +96,13 @@ opcode 字段删除；legacy decoder 删除；LSU 内部行为变更；时序签
    aq=rl=0 时 AMO store-half 与普通 store 不可分（oracle Q1-4）——**canonical
    atomic-half 标记是冻结前置**（lane A）；不允许用 imm_kind 作代理。
 5. **offset/offset_plus 是数据不是控制**：canonical imm 承载 offset；
-   offset_plus 是机械函数（{sign,offset}+13'h10）——mapper 可纯组合生成，
-   但 detector 活位判定需 LSU 消费者语义（哪些操作消费 offset）。
+   offset_plus 是机械函数（{sign,offset}+13'h10）——mapper 纯组合生成。
+   **oracle 裁决（2026-12-30）否决活位掩蔽**：offset/offset_plus 在裂化
+   第一半被 LSU 实际消费（`ct_lsu_ld_ag.v:795-798`），所有 canonical-valid
+   行一律精确比对，见 §4。
 6. **索引访存的动态偏移**：ldr/str=1 时 offset=0 且实际偏移走 src1 数据
-   通路——offset 活位掩蔽必须条件化于 ldr/str。
+   通路。**oracle 裁决同 §4**：无 ldr/str 条件化掩蔽——索引形式的
+   offset=0 本身是 canonical 不变量（§2），照常全比对。
 
 ## 2. 载荷布局（**P2CX 编码规则冻结候选**，lane 2c-A 证据闭环，2026-12-30）
 
@@ -205,9 +210,14 @@ canonical 编码缺口。
       + ct_idu_top 从 `idu_lsu_rf_pipe3/4_gateclk_sel` 接线
       （`rf_ctrl:1443-1450`）；
   (d) **配对断言用 per-pipe issue 选择器** `lsiq_pipe3/4_entry_issue_en`
-      （不是 `lsiq_entry_issue_en`——该信号不存在）；
+      （`lsiq_entry_issue_en[11:0]` 存在但为全类型 ready 别名
+      `= lsiq_entry_ready`（`is_lsiq:2327`，声明 `:1004`），**不是**
+      issue-mux 选择器——mux 必须用 per-pipe 信号）；
       互斥断言 `pipe3_bypass_en && pipe4_bypass_en == 0`。
 - pairing 证据格式沿用 `UISA_P2CPAIR FINAL site=<name> count=<n> errors=<n>`。
+- **lsu_frz_clr replay 闭合义务**（oracle 复审，B1 硬约束——与 §6 强制专项
+  互引）：entry 导出 `lsu_frz_clr` 或 entry 内直接计算 replay_ev；per-pipe
+  replay 计数含 lsu-wakeup/bar 路径；细则冻结于 §6 末两条。
 
 ## 4. 等价语义（oracle Q3/Q4/Q7 裁决落文，2026-12-30）
 
@@ -240,9 +250,11 @@ mapper 必须精确复现 offset 与 `offset_plus = {offset[11],offset[11:0]}+13
 5. **接受分歧表**（oracle Q4 增补，2b §12.3 先例的 2c 版）：
    fs=0 FP 访存行、cskyee=0 定制索引/cache/sync 行、VECTOR/UNSUPPORTED
    访存行（ID 禁用 vector decode `ct_idu_id_decd.v:794` 而 adapter 在
-   vill=0 时仍分类 legal `ct_idu_uop_rv64.v:1578-1612`）、非法 funct3/top5
+   vill=0 时仍分类 legal `ct_idu_uop_rv64.v:1626-1661`）、非法 funct3/top5
    行——canonical-ILLEGAL vs legacy-defined 分歧逐条列表，mapper 必须
-   type_viol + 安全零输出。
+   type_viol + 安全零输出。**分歧行表枚举义务**：B2 穷举 harness 必须
+   生成逐行分歧表（opcode/上下文/legacy 值/mapper 值）作为 FINAL 证据
+   附件，不接受仅类别描述。
 6. dst_vld 掩蔽语义（2b §14 先例）不适用本 pass 形态——pipe3/4 无 ALU 式
    条件写回；对应消隐需求由 SC 谓词与接受分歧表覆盖。
 
@@ -286,18 +298,53 @@ module ct_idu_uop_p4map(
 - 跨 pipe 不可达类 → type_viol + 安全零输出（2b 先例）。
 - 模块级 4 态检查（iverilog X 检查）+ detector unknown-payload 检查沿用。
 
-### p3det / p4det 端口冻结
+### p3det / p4det 端口冻结（oracle 复审修订：显式端口声明）
 
-detector 三路比对（legacy/uop/final）沿用 2b §11 模板，差异：
-- p3det 11 路输出、p4det 18 路输出逐字段三总线输入；
-- 新增输入 `legacy_atomic`/`legacy_inst_type`（掩蔽谓词派生用，legacy 域）；
+```
+module ct_idu_uop_p3det(
+  input         clk,           input         cpurst_b,
+  input         flush,         input         issue_vld,
+  // 11 output fields x 3 buses (legacy / uop / final), field order = §1 pipe3 table
+  input  legacy_atomic,   input  uop_atomic,   input  final_atomic,
+  input  legacy_sign_extend, input uop_sign_extend, input final_sign_extend,
+  input [1:0] legacy_inst_type, input [1:0] uop_inst_type, input [1:0] final_inst_type,
+  input [1:0] legacy_inst_size, input [1:0] uop_inst_size, input [1:0] final_inst_size,
+  input  legacy_inst_fls,  input  uop_inst_fls,  input  final_inst_fls,
+  input  legacy_lsfifo,    input  uop_lsfifo,    input  final_lsfifo,
+  input  legacy_off_0_extend, input uop_off_0_extend, input final_off_0_extend,
+  input  legacy_inst_ldr,  input  uop_inst_ldr,  input  final_inst_ldr,
+  input [11:0] legacy_offset, input [11:0] uop_offset, input [11:0] final_offset,
+  input [12:0] legacy_offset_plus, input [12:0] uop_offset_plus, input [12:0] final_offset_plus,
+  input [3:0] legacy_shift,  input [3:0] uop_shift,  input [3:0] final_shift,
+  input         type_viol,      // from p3map
+  output [31:0] compare_count,  output [31:0] error_count,
+  output [31:0] type_viol_count, output [31:0] masked_count
+);
+module ct_idu_uop_p4det(
+  // same skeleton, 18 fields per §1 pipe4 table;
+  // PLUS predicate derivation inputs (legacy domain):
+  input         legacy_atomic_pred,    // duplicate of legacy_atomic, dedicated predicate feed
+  input  [1:0]  legacy_inst_type_pred  // SC mask/guard predicate source
+);
+```
+端口声明为示意骨架——逐字段三总线命名 `<legacy|uop|final>_<field>` 机械
+生成，字段序与 §1 表一致；最终位宽/排序以 B2 实现冻结为准，生成器
+field-table 驱动。
+
 - strobe = `ctrl_rf_pipe3_inst_vld`/`ctrl_rf_pipe4_inst_vld`（含 launch-fail
-  尝试，不得收紧为 pipedown）；flush 组合掩蔽不复位；
+  尝试，不得收紧为 pipedown）；flush 组合掩蔽**不复位计数器**；
+- **掩蔽谓词输入为 p4det 专属**（p3 无 SC 掩蔽）；谓词在 detector 内部
+  计算 `legacy_atomic_pred && legacy_inst_type_pred==2'b01`，不依赖
+  mapper/uop 总线；
+- **计数语义冻结**：`compare_count` = strobe 有效拍数；`masked_count` =
+  掩蔽生效拍内被掩蔽的字段比对项数（SC 拍 = 3，否则 0，逐拍累加）；
+  `type_viol_count` = type_viol 有效且未因掩蔽/flush 消隐的拍数；
+  `error_count` = 全部不等比对项数累加；
 - FINAL 行格式 `UISA_P2CDET FINAL pipe=<3|4> compares=<n> errors=<n>
   type_viol=<n> masked=<n>`；多实例聚合 SUM（2a 先例）；
-- SC guard 断言（oracle Q3-3）：switch 模式下 `legacy_atomic &&
-  legacy_type==01` 时 final 三字段必须等于 legacy——作为 detector 内
-  永久断言，任何违例计 error。
+- SC guard 断言（oracle Q3-3）：switch 模式下掩蔽谓词命中时 final 三字段
+  必须等于 legacy——detector 内永久断言，违例计 error（不依赖 cmp_en）；
+- X 检查覆盖全部总线（含掩蔽字段——掩蔽仅豁免不等比对，不豁免 X 检查）。
 mux 在 detector 比对点上游、RF decoder 输出边界；switch 构建 mux 切 µop
 路径；**SC 情形 mux 保持 legacy（§8b 硬约束）**。
 
@@ -332,13 +379,14 @@ valid 行全分类、default type_viol+安全零。
 | P4-FPST(0100111) | funct3 8 × imm12 4096 × fs 2 | 65,536 |
 | P4-IDX(0001011) | funct3{101,111} 2 × top5 32 × shift 4 × cskyee 2 × fs 2 | 1,024 |
 | P4-AMO(0101111) | funct3 2 × funct5 32 × aq/rl 4 × roles 5 | 1,280 |
-| P4-FENCE(0001111) | fence: imm12 4096 × cp0 8 × roles 2 + fence.i: cp0 8 × roles 2 | 65,648 |
-| P4-CACHE/SYNC(0001011 f3=000) | ext_func/op[25:15] 2^11 × cp0 8 | ≈16,448 |
-| P4-SFENCE.VMA | rs1/rs2 域 2^10 × cp0 8 | ≈8,200 |
+| P4-FENCE(0001111) | fence: imm12 4096 × cp0 8 × roles 2 =65,536 + fence.i: cp0 8 × roles 2 =16 + 非法 funct3 代表 6 × cp0 8 × roles 2 =96 | 65,648 |
+| P4-CACHE/SYNC(0001011 f3=000) | ext_func/op[25:15] 2^11 × cp0 8 =16,384 + top/rd 非法边界代表 64 | ≈16,448 |
+| P4-SFENCE.VMA | rs1/rs2 域 2^10 × cp0 8 =8,192 + rd/非法代表 8 | ≈8,200 |
 | P4-OTHER | opcode low7 代表扫描 | 128 |
 | P4-SC dst_preg | {sc.w,sc.d} 2 × 2^7 dst_preg × roles 2 | 512 |
 
-合计 ≈**0.49M** adapter→mapper↔legacy 比对 + 1–2M mapper-universe fuzz
+合计（边界代表显式化后精确值）：pipe3 ≈200,320 + pipe4 ≈289,848
+= **490,168 ≈0.49M** adapter→mapper↔legacy 比对 + 1–2M mapper-universe fuzz
 + invariance/perturbation 扫描。
 
 ### 强制专项（oracle Q4 裁决）
@@ -355,13 +403,29 @@ valid 行全分类、default type_viol+安全零。
 - **payload 稳定性断言**（oracle Q6-2）：`vld && !x_create_dp_en` 期间
   payload 稳定；issue 读出 payload == 选中 entry payload（per-pipe 选择器）；
   create 时 `x_create_dp_en → p2c == (create_sel ? create1 : create0)`。
+- **bypass 配对断言**（oracle 复审增补，B1 硬约束）：
+  (i) `dp_lsiq_bypass_p2c == ungated create0 sibling 投影`（同源同拍比对）；
+  (ii) per-pipe bypass issue 读检查：`bypass_empty && pipeN_bypass_en →
+      issue 载荷 == bypass 载荷`；
+  (iii) 互斥 `pipe3_bypass_en && pipe4_bypass_en == 0`；
+  (iv) 双 create 同拍 + 双 issue 同拍定向场景计入 B3 覆盖。
+- **lsu_frz_clr replay 证据闭合**（oracle Q6/复审修订，B1 硬约束）：
+  entry 内导出 `lsu_frz_clr`（或在 entry 内直接计算 `replay_ev`），
+  纳入 replay_ev 与 hold 条件；replay 计数按 pipe3/pipe4 分站
+  （含 lsu-wakeup/bar 路径独立计数）；B3 定向强制各 LSU 子状态
+  （bar_check/no_spec_check/lq_full/sq_full/rb_full/wait_old/wait_fence/
+  tlb_busy）冻结后再发射场景——含 bar entry；全部新计数器 >0
+  或逐条文档化不可达理由。
 
 ## 7. 矩阵与 trace（沿用设施）
 
 - run_p2a 矩阵扩展 p2c 构建类型（`UISA_P2C(+SWITCH)`），沿用三向 tracecmp、
   workload parity、driver_audit 全部已固化防线。
-- 新增定向压力用例：load/store 密集混合、AMO 全族、fence/cache 操作
-  （floor suite 已有 cache_op/ISA_AMO/ISA_BARRIER——评估覆盖缺口）。
+- **定向压力用例清单（与 §10 B3 合一冻结）**：load/store 密集混合、
+  AMO 全族、fence/cache 操作、**SC 成败写回（含 tag 路径）**、
+  **非对齐裂化两半**、**LSU 子状态 replay 含 bar entry**、
+  **双 create 同拍 + 双 issue 同拍**、**AMO/fence/cache/store 混合排序**
+  （floor suite 已有 cache_op/ISA_AMO/ISA_BARRIER——评估覆盖缺口后补建）。
 
 ## 8. opcode 残留清单（本 pass 显式不切）
 
@@ -376,31 +440,43 @@ valid 行全分类、default type_viol+安全零。
 - **§8b switch mux SC 约束（E15 关键推论，B1 硬约束）**：switch 构建的
   mux 在 SC 情形下**不得**替换 legacy dst_preg 派生值——因为该位型是
   写回通路的 live 载体，替换将损坏 SC 写回目标。实现要求：pipe4 的
-  icc/inst_mode/fence_mode 三路 mux 的选择条件必须排除 `atomic && type==01`
-  （SC）情形保持 legacy 通路。此约束列入 B1 验收与 mutation 测试面。
+  icc/inst_mode/fence_mode 三路 mux 的选择条件必须排除 SC 情形保持 legacy
+  通路，**排除谓词为 legacy 域派生** `legacy_atomic &&
+  legacy_inst_type == 2'b01`（§4-1 同谓词——禁止用 mux 后/mapper 输出
+  派生，否则互为循环依赖）。此约束列入 B1 验收与 mutation 测试面。
 - pipe3 `inst_code` 无 opcode 出口；pipe4 `inst_code` 仍被 `ct_lsu_st_ag`
   用于 `st_ag_mt_value`（mtval，`st_ag.v:1197-1201`）——沿用 2b §8 的
   mtval 冻结残留先例（opcode 直喂保留）。
 - 其他 pipe 的 opcode 残留沿用 2b §8。
 
-## 9. 冻结前置条件（oracle NO-GO 裁定后重构，2026-12-30）
+## 9. 冻结前置条件（oracle 复审后终版，2026-12-30）
 
-1. ~~R lane LSIQ 传输结构 recon~~ **✅ 已完成**（§3/§8 回填）。
-2. **canonical 扩展 lane（2c-A）完成**：pipe3/4 全覆盖的 P2CX 编码规则
-   （同 84-bit 布局）落 uisa_spec + adapter + golden；lanea FULL 零失配 +
-   p2b mapper 回归证据。oracle Q1 六处语义缺口全部关闭。
-3. **GEN 可行性 lane（2c-G）完成**：LSIQ 锚点核对表 + 九项新能力可行性
-   裁决 + PoC；同布局前提下 is_pipe_entry 无第三 sibling 的确认。
-4. 本契约 §2/§4/§5/§6 修订落文（oracle 修订清单：P2CX 编码表、活位掩蔽表、
-   端口冻结、0.49M 因式分解穷举架构）。
-5. oracle 复审解除 NO-GO。
+1. ~~R lane LSIQ 传输结构 recon~~ **✅ 完成**
+   （`doc/arch/recon/lsiq-transport-recon.md`；§3/§8 回填）。
+2. ~~canonical 扩展 lane（2c-A）~~ **✅ 完成**：P2CX 编码规则（同 84-bit
+   布局）落 uisa_spec + adapter + golden；证据 lanea FULL 181,549 零失配、
+   p2b/p2map 穷举双 PASS、p2cx_coverage 127 行/134 向量零失配。
+   交付：`core/rtl/P2CX-ENCODING.md`、`core/rtl/P2CX-COVERAGE.md`、
+   `core/rtl/P2CX-REPORT.md`。
+3. ~~GEN 可行性 lane（2c-G）~~ **✅ 完成**：115/115 锚点核验零缺失、
+   九项新能力全部 feasible、dual 12:1 mux PoC iverilog 仿真通过、
+   --check 8 文件 byte-identical；同布局下 is_pipe_entry 无第三 sibling
+   确认。交付：`core/generator/LSIQ-GEN-FEASIBILITY.md`。
+4. ~~本契约 §2/§4/§5/§6 修订落文~~ **✅ 完成**（v0.4/v0.5 两轮）。
+5. **shadow monitor 回归**（oracle 复审增补，2b 先例对齐）：adapter 将
+   FP 访存从 FP/UNSUPPORTED 改类 LOAD/STORE_ADDR 后，shadow 监视器豁免
+   计数必须逐例不变（行为中性证实）或产出计数化豁免映射表。
+   命令 `REBUILD_SIM=1 ci/shadow/run_shadow.sh hello_world ISA_IMAC csr
+   ISA_AMO ISA_BARRIER`。**在飞，结果为最后一道冻结门**。
+6. oracle 复审 verdict FREEZE-WITH-AMENDMENTS 已取得（2026-12-30）；
+   第 5 项闭合即冻结，无需第三轮评审（修订全部为文本精确化，
+   oracle 复审原文明示 "no further recon or architecture change needed"）。
 
 ## 10. lane 划分（oracle 裁决后修订）
 
 - ~~**R lane**~~ ✅ 完成（`doc/arch/recon/lsiq-transport-recon.md`）。
-- **2c-A canonical 扩展 lane**（冻结前置，在飞）：P2CX 编码规则 +
-  adapter/golden + 回归证据。
-- **2c-G GEN 可行性 lane**（冻结前置，在飞）：锚点核对 + 能力裁决 + PoC。
+- ~~**2c-A canonical 扩展 lane**~~ ✅ 完成（`core/rtl/P2CX-ENCODING.md`）。
+- ~~**2c-G GEN 可行性 lane**~~ ✅ 完成（`core/generator/LSIQ-GEN-FEASIBILITY.md`）。
 - **GEN lane**（冻结后）：生成器 LSIQ 扩展实施（九项新能力）。
 - **B1 结构 lane**：LSIQ 载荷传输（生成器应用 + pairing 证据）+
   SC override 实施（§8b，与 B2 共担）。
@@ -408,4 +484,4 @@ valid 行全分类、default type_viol+安全零。
   mutation + SC guard 断言。
 - **B3 验证 lane**：定向覆盖（SC/裂化两半/LSU 子状态 replay 含 bar/
   双 create 双 issue/AMO-fence-cache-store 序）+ 矩阵扩展 + trace 比对。
-依赖：R ✅ → 2c-A + 2c-G → oracle 复审冻结 → GEN 首件 → B1/B2 并行 → B3 收口。
+依赖：R ✅ → 2c-A ✅ + 2c-G ✅ → oracle 复审 ✅ → shadow 回归（§9-5）→ 冻结 → GEN 首件 → B1/B2 并行 → B3 收口。
