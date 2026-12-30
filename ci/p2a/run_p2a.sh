@@ -213,6 +213,12 @@ case_info() {
     p2b_cmp_forms)       echo "$SMART/tests/cases/p2b_cmp_forms|p2b_cmp_forms|plain" ;;
     p2b_dlb_pressure)    echo "$SMART/tests/cases/p2b_dlb_pressure|p2b_dlb_pressure|plain" ;;
     p2b_expt_matrix)     echo "$SMART/tests/cases/p2b_expt_matrix|p2b_expt_matrix|plain" ;;
+    # Pass 2c directed stress cases (contract INTEGRATION4 §7).
+    p2c_lsu_replay)      echo "$SMART/tests/cases/p2c_lsu_replay|p2c_lsu_replay|plain" ;;
+    p2c_sc_directed)     echo "$SMART/tests/cases/p2c_sc_directed|p2c_sc_directed|plain" ;;
+    p2c_unalign_split)   echo "$SMART/tests/cases/p2c_unalign_split|p2c_unalign_split|plain" ;;
+    p2c_amo_fence_cache) echo "$SMART/tests/cases/p2c_amo_fence_cache|p2c_amo_fence_cache|plain" ;;
+    p2c_tlb_busy)        echo "$SMART/tests/cases/p2c_tlb_busy|p2c_tlb_busy|plain" ;;
     hello_world)         echo "$SMART/tests/cases/hello_world|hello_world|hw" ;;
     ISA_IMAC)            echo "$SMART/tests/cases/ISA/ISA_IMAC|ct_imac_smoke|plain" ;;
     csr)                 echo "$SMART/tests/cases/csr|ct_csr_operate|plain" ;;
