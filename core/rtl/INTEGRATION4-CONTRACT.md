@@ -1,0 +1,154 @@
+# INTEGRATION4 契约：Pass 2c pipe3/pipe4（LSIQ 双发射口）控制面 cutover
+
+状态：**草案 v0.1（2026-12-30）**，未冻结。冻结前置条件见 §9。
+本契约格式沿用 INTEGRATION2/3 模板。Pass 2a（pipe2）与 2b（pipe0+1）均已
+signoff（tag `pass2a-phase1-signoff`、`pass2b-signoff`），其 oracle 先例
+全部适用，不重复抄写，引用 `INTEGRATION2-CONTRACT.md` §7 与
+`INTEGRATION3-CONTRACT.md` §12–14。
+
+## 0. 范围声明
+
+**做**：pipe3/pipe4 的 RF 重译码输出面（atomic/st/inst_type/inst_size/offset/
+shift/sign_extend/fls/ldr/str/lsfifo/off_0_extend/fence_mode/icc/inst_mode/
+inst_flush/inst_share/mmu_req/sync_fence 等 LSU 控制载荷）从 opcode 依赖切换为
+canonical 载荷供给；双模式构建；LSIQ 载荷传输 + 双 mapper + 双 detector；
+穷举/变异/矩阵/trace 证据链。
+**不做**：`dst_preg` 物理 tag 路径本身（SC 元数据歧义见 §8，本 pass 保留
+legacy 路径并文档化）；SDIQ（27bit 无 opcode 无 decoder）；pipe6/7；
+opcode 字段删除；legacy decoder 删除；LSU 内部行为变更；时序签核。
+
+## 1. 切割面（待 R lane 侦察核对后冻结）
+
+### pipe3（load 地址路径，LSU ld_ag）
+
+| 输出 | 宽度 | 性质 |
+|---|---|---|
+| atomic | 1 | 控制（LR/AMO load-half 判别） |
+| sign_extend | 1 | 控制 |
+| inst_type | 2 | 控制（ld/lr/ldamo 三分） |
+| inst_size | 2 | 控制（B/H/W/D） |
+| inst_fls | 1 | 控制（浮点 load） |
+| lsfifo | 1 | 控制（prefetch/fifo 路径使能） |
+| off_0_extend | 1 | 控制（lur*/flur* 索引高位清零） |
+| inst_ldr | 1 | 控制（索引 load 动态偏移） |
+| offset | 12 | **数据**（立即数偏移，非纯控制） |
+| offset_plus | 13 | **数据**（offset 加 16 裂化第二半） |
+| shift | 4 | 控制（one-hot 偏移移位选择） |
+
+### pipe4（store/atomic/fence/cache 路径，LSU st_ag）
+
+| 输出 | 宽度 | 性质 |
+|---|---|---|
+| atomic | 1 | 控制（SC/AMO store-half） |
+| st | 1 | 控制 |
+| inst_type | 2 | 控制（st/sc-fence/dcache/l2cache 四分） |
+| inst_size | 2 | 控制/子操作选择复用 |
+| fence_mode | 4 | 控制（含 SC dst_preg 重载——§8 歧义） |
+| icc | 1 | 控制（cache/TLB 维护类） |
+| inst_flush | 1 | 控制（sync.i/sync.is） |
+| inst_mode | 2 | 控制（sfence rs1/rs2 零检测/cache 子类） |
+| inst_share | 1 | 控制（**cp0 广播禁止输入依赖**——§1.1） |
+| mmu_req | 1 | 控制（store 侧翻译请求） |
+| inst_fls | 1 | 控制 |
+| inst_str | 1 | 控制（索引 store 动态偏移） |
+| lsfifo | 1 | 控制 |
+| off_0_extend | 1 | 控制 |
+| offset | 12 | **数据** |
+| offset_plus | 13 | **数据** |
+| shift | 4 | 控制 |
+| sync_fence | 1 | 控制 |
+
+### 1.1 新增复杂性（相对 2a/2b 的增量挑战，冻结时必须逐条处置）
+
+1. **cp0 广播输入依赖**：`inst_share` 依赖 `cp0_lsu_fencerw_broad_dis`/
+   `cp0_lsu_fencei_broad_dis`/`cp0_lsu_tlb_broad_dis` 运行时配置位。
+   canonical 载荷是静态的——**mapper 必须接受 cp0 输入并复刻该组合逻辑**
+   （沿用 pipe0 expt_vld 覆盖先例：mapper 输入不止 payload）。
+2. **SC dst_preg 元数据**（recon §8.3c-1 未决歧义）：sc.w/sc.d 的
+   icc/inst_mode/fence_mode 取自物理分配 tag 位，疑似 RTL 陈迹或重载误用。
+   **处置冻结为 §8**。
+3. **fence/cache/sync 复合子操作编码**：pipe4 无单一 op 选择器，操作语义
+   分布在 icc+type+size+mode+share+fence_mode+sync_fence 七字段联合编码。
+   mapper 表必须按操作逐行穷举（recon §5.2/5.3 已是逐行表格——直接作为
+   mapper 表事实源）。
+4. **AMO 双半裂化**：AMO 在 pipe3（load-half）与 pipe4（store-half）各有
+   表现，且 µop 层面 AMO 是 5 piece split（Pass 1 先例）——mapper 输入
+   语义与 piece 角色的对应关系必须冻结。
+5. **offset/offset_plus 是数据不是控制**：canonical imm 承载 offset；
+   offset_plus 是机械函数（{sign,offset}+13'h10）——mapper 可纯组合生成，
+   但 detector 活位判定需 LSU 消费者语义（哪些操作消费 offset）。
+6. **索引访存的动态偏移**：ldr/str=1 时 offset=0 且实际偏移走 src1 数据
+   通路——offset 活位掩蔽必须条件化于 ldr/str。
+
+## 2. 载荷布局（待冻结）
+
+候选：复用 P2BX 84-bit superset（op_class/function_id/ext_func/operand_size/
+result_mode/imm/imm_kind/pc_src/attributes）——2b 裁决的「单共享 superset」
+先例直接适用；LOAD/STORE_ADDR/STORE_DATA/ATOMIC/BARRIER op_class 与
+function_id 命名空间已定义（uisa_spec）。**冻结前需核对**：
+LSU 侧是否有 P2BX 84bit 表达不了的载荷需求（候选缺口：T-Head 索引访存
+shift 编码、cache 子操作分类——预计落入 attributes/ext_func，待 GEN lane
+核对后冻结宽度，不排除 P2CX 独立视图）。
+
+## 3. 传输契约（模板化生成，待 R lane 输出结构事实后细化）
+
+- 沿用 Pass 2a/2b 先例全部条款（sibling 载荷、生命周期同构、DO-NOT-EDIT、
+  幂等 --check、default 净表逐位一致硬门）。
+- LSIQ 结构特殊项（**待 R lane 填空**）：entry 数、create 端口结构
+  （单口/双口）、issue 仲裁、pipe3/pipe4 发射关系（同一 entry 双口 vs
+  独立调遣）、RF staging 寄存器位置、dst_preg 元数据路径。
+- pairing 证据格式沿用 `UISA_P2CPAIR FINAL site=<name> count=<n> errors=<n>`。
+
+## 4. 等价语义（consumer-live 掩蔽，沿用 2b §4 先例+增量）
+
+增量待定项（冻结前逐条定义）：
+1. offset/offset_plus 活位条件（ldr/str/atomic/索引=0 情形）。
+2. fence_mode/icc/inst_mode 在 SC 情形（dst_preg 重载）的比对策略。
+3. inst_share 的 cp0 输入依赖性在穷举中的处置（cp0 位作为穷举维度
+   或固定典型值+定向变异）。
+4. 压缩别名分歧接受表的 2c 版（recon §4.2/5.2 逐行核对后列表）。
+
+## 5. 双 mapper + 双 detector
+
+- p3map/p4map 同源于一张表/spec；p4map 接受 cp0 广播输入（§1.1-1）。
+- detector 位置/mux/strobe/flush 语义沿用 2a/2b 先例。
+- FINAL 行格式 `UISA_P2CDET FINAL pipe=<3|4> compares=<n> errors=<n>
+  type_viol=<n> masked=<n>`。
+
+## 6. 证明架构（因式分解穷举，沿用 2b §6 先例）
+
+- pipe3/4 操作覆盖集远小于 ALU 对（load ~40 类/store ~50 类含 fence/cache），
+  但 cp0 输入与 SC 元数据引入新维度——穷举分解方案待 B2 lane 设计、
+  冻结时写入本节。
+
+## 7. 矩阵与 trace（沿用设施）
+
+- run_p2a 矩阵扩展 p2c 构建类型（`UISA_P2C(+SWITCH)`），沿用三向 tracecmp、
+  workload parity、driver_audit 全部已固化防线。
+- 新增定向压力用例：load/store 密集混合、AMO 全族、fence/cache 操作
+  （floor suite 已有 cache_op/ISA_AMO/ISA_BARRIER——评估覆盖缺口）。
+
+## 8. opcode 残留清单（本 pass 显式不切）
+
+- `dst_preg` 物理 tag → pipe4 SC 元数据路径：**保留 legacy**。理由：recon
+  §8.3c-1 无法从 RTL 单独裁定语义（疑似陈迹）；物理 tag 是 rename 产物
+  不属于 canonical 译码面。本 pass detector 在 SC 情形下对 icc/inst_mode/
+  fence_mode 三字段**掩蔽并单独计数**，附文档化注记。⚠ 此处置为草案，
+  oracle 评审复核。
+- 其他 pipe 的 opcode 残留沿用 2b §8。
+
+## 9. 冻结前置条件
+
+1. R lane LSIQ 传输结构 recon 完成（§3 填空事实齐全）。
+2. GEN lane 生成器 LSIQ 扩展可行性核对（site 表锚点存在性）。
+3. 本契约 §1/§2/§4/§8 全部「待」项关闭。
+4. oracle 契约评审 NO-GO 解除。
+
+## 10. lane 划分（冻结后 dispatch，模板沿用 2b §10）
+
+- **R lane（先行）**：LSIQ 传输结构 recon（本契约 §3/§1 事实供给）。
+- **GEN lane**：生成器 LSIQ 扩展（QUEUE_SPECS 增 lsiq、site 表、宽度参数）。
+- **B1 结构 lane**：LSIQ 载荷传输（生成器应用 + pairing 证据）。
+- **B2 译码面 lane**：p3map/p4map + p3det/p4det + 穷举 + mutation。
+- **B3 验证 lane**：压力用例 + 矩阵扩展 + trace 比对。
+依赖：R → 契约冻结 → GEN 首件 → B1/B2 并行 → B3 收口。
