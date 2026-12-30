@@ -860,3 +860,177 @@
 
 > 本文即 D0 契约的**绑定仲裁输入**。D0 `decoder-contract.md` 如与本文冲突，
 > 以本文（经 oracle 复审更新前）为准；任何语义/编码重开均不在本任务范围。
+
+---
+
+## 8. Round-2 裁决补遗（µISA 承载层：STOP-S1..S6 + OQ-7..OQ-13）
+
+> 状态：**oracle round-2 裁决（2026-12-30）**，针对
+> `core/rtl/NWISA-DECODER-CONTRACT.md`（commit 8f721b4）§6/§7/§12 的 STOP
+> 项与 `core/rtl/P2D-D0-NOTES.md` 的 oracle 候选，**具契约回写约束力**。
+> 约束不变：语义/编码冻结不可动；uISA v0.3 全部加法；RV64 冻结
+> P2X/P2BX 84-bit 与默认构建逐位不变。本节为**承载层**裁决，**取代本文
+> 第 1 轮冲突条款**：§2.1 C10 的 26/4 容量下限 → 见 S5；§2.2/§3.1 的
+> AMO 3-piece 与 41 上界 → 见 S2（4-piece、52 上界）；§2.2/§3.1 允许
+> “每 bundle 首尾 shared fence” 实现 `.aq/.rl` → 见 OQ-13（否决）。
+
+### 8.1 STOP 裁决总表（一行裁决 + 契约回写）
+
+| STOP | 裁决（一行） | 契约/D0 回写（精确措辞） |
+|---|---|---|
+| **S1** | **选 (a) 物化裂化**：双立即数源的操作以 1 个前置物化 piece 写入**新 `REG_CLASS=SCRATCH_INT`** 内部临时（无架构索引），单 `imm[63:0]` 不变；不新增 `imm2`；不采用“小立即数打包 ext_func”（一般情形不成立）；D3 仍解出全部操作数到 COR，变化只在 D4 映射 | §6.1 增量表增列 `SCRATCH_INT=9` class（§6.4 NWISA 宽仍 202 bit）；§7.1.2/§7.2/§7.9/§7.14/§7.15 增“双立即数物化规则”：`imm` 承载操作唯一剩余立即数位置；物化 piece=`INT_ALU/ADD`（dst=SCRATCH k，src0=INT r0 vld=1，src1 invalid，imm=canonical 64-bit 值 INLINE，B64/NONE，PREDICATED=0，attrs=0，继承 parent `fault_slot`）+ 原 op；`src1`/`src2` 引用 SCRATCH k；最坏 p_max=4，N_max=52 |
+| **S2** | **内部 scratch 无架构索引**：新增微架构专用 `REG_CLASS=SCRATCH_INT`（class 9），bundle-local 索引 0..K-1、write-once、无架构可见性/无 checkpoint/异常保存/无二进制编码对应；`TEMP_INT`/用户 `@n` 0..15 语义不动；AMO 统一扩展为 **4 piece**（load-old→ALU-new→store→rd=old copy），绕开 rd/rt/ra 别名与 rd=r0 | §6.1/§6.4/§6.13/§6.14 增 `SCRATCH_INT=9`（4-bit class 既有，无宽度变化；RV64 永不产生）；§7.7 AMO 表改 4 piece 并冻结 piece 字段（见 8.2）；§7.15 `N_max=13×4=52≤64`；§12 STOP-S2 关闭 |
+| **S3** | **新增 `RESULT_MODE.MERGE_W32=9`**（显式组合，不采用 MERGE64 按 operand_size 隐式复合）：`.d` 谓词化 → `B64+MERGE64(8)`；`.w` 谓词化 → `B32+MERGE_W32(9)` | §6.1/§6.5 `RESULT_MODE` 增 `MERGE_W32=9`（9 占用原保留 8 后下一空闲）；§7.1.5/§7.13 `.w` 谓词化固定 `operand_size=B32,result_mode=MERGE_W32`；非法组合断言：`MERGE64` 仅 B64、`MERGE_W32` 仅 B32；§12 STOP-S3 关闭 |
+| **S4** | **不分配 `STORE_DATA` FN**：S1 走内部 temp 物化 + 既有 `STORE_ADDR/ST`（src2=scratch，imm=offset），无需拆 store data piece；`STORE_DATA`（op_class 10）在 NWISA v0.3 继续保留无 FN | §6.7 注明 `STORE_DATA` 无 FN 且 NWISA v1 不使用；§7.2 `st/stx` 双立即数路径写明物化 rt；§12 STOP-S4 关闭（条件未触发） |
+| **S5** | **C10 容量下限修正为 ≥6 条 DBR 记录且 ≥30 canonical op 槽**（同时覆盖 2×13 + 4×1 = 30 op / 6 record；推荐实现 ≥8 record / ≥32 op 槽）；占位 macro 占 1 record、按 0 op 计（可不占/按 max(N,1) 保守计） | §5.1（C10）替换数字与括号解释；§5.3/§11 R12 同步；D2 报告实际配置（record/op 双账本）；§12 STOP-S5 关闭 |
+| **S6** | **`isa_meta_ref=0` 保留为无效/无表项（RV64 兼容）；有效 ref 1..255**；生命周期所有权：**D4/宏形成时向 Pass4 宏生命周期管理器请求/分配 ref 并写核心记录+sidecar（先于该 bundle 首个 µop 发射），Pass4 为唯一回收方**（commit/retire/flush 释放）；表满反压（不得重用未释放 ref）；8-bit 上限 255 → 在飞宏 ≤255（Macro ROB 32–48 余量充足），>255 须 uISA 升版扩宽 ref | §6.11 明确 ref 0 无效、有效域 1..255、分配/释放/反压接口与“首个 µop 发射前已分配”；§11 R13 同步；§12 STOP-S6 关闭（字段级；Pass4 实现 allocator/release） |
+
+### 8.2 S1 + S2 详细契约：`SCRATCH_INT` 与双立即数物化
+
+#### 8.2.1 冻结事实复核（为何不能走“小立即数打包”）
+
+- 冻结 O 操作数 schema 允许同一操作多个源位置为 SIMM/LITREF：
+  `add` 的 `ra/rb`、`cmp` 的 `ra/rb`、`sel` 的 `ra/rb`、carry 的 `ra/rb`、
+  `sll/srl/sra/mul/div...` 两源均为 `GPR,TEMP,SIMM,LITREF`
+  （`golden_decode_tables.json` `o_operand_schema`；`nwisa_spec.py` `_gpr_src`
+  → `KINDS_SRC`）；`st` 的 `rt` 与 offset 均可 SIMM/LITREF（offset 恒
+  立即量）；`stx` 的 `rt` 亦可 SIMM/LITREF；D-half 的 B/C 均可 SIMM
+  unsigned 0..7。**两个源可同时为 LITREF width=1（两个 64-bit literal，
+  nL≤4 合法）**，因此“总有一个是小立即数”**不成立**（选项 (c) 作为通用
+  解被否决；仅在 SIMM+SIMM 等子情形可压缩，但无法覆盖 64+64 literal，且
+  会把执行语义绑到 ext_func 特殊解码）。选项 (b) 第二 imm 字段（+64 bit/
+  µop 及所有 NWISA 消费者视图）被否决：收益仅是省 1 个罕见 piece，代价
+  是全前端/后端载荷变宽与双立即数执行语义，且不解决 S2；选项 (d) 按类
+  特例无必要——统一规则覆盖全部类。D3 必须按冻结编码把**两个** immediate
+  值都解进 COR；D4 负责下述 lowering。
+
+#### 8.2.2 `SCRATCH_INT`（内部 scratch，无架构索引）
+
+- `REG_CLASS` 新增 **`SCRATCH_INT = 9`**（9..15 原保留；class 4-bit 既有，
+  **不增加任何字段宽度**）；`TEMP_INT=3` 仍严格只表示架构可见用户 `@n`
+  （idx 0..15，1:1，无转换表）。
+- 语义：`SCRATCH_INT` 是**纯微架构内部临时**：
+  - 永不出现在 NWISA 二进制编码/spec 中，无架构寄存器编号、无架构可见性、
+    不参与异常/上下文保存、无 checkpoint/RAT 架构恢复；
+  - 编码器/decoder 在 bundle 内为每个内部定义分配**唯一** `idx`（建议按
+    定义顺序 0..N_scratch-1；最坏 13 AMO ×2 = 26 <64，6-bit idx 足够）；
+    跨 bundle 可复用；
+  - rename/Pass5：与 `TEMP_INT` 共用/并置的**物理 temp 池**（推荐原 64–96
+    项上调为可配 ≥96；反压允许），维护当前 bundle 的
+    `SCRATCH idx → phys temp tag` 映射；写时分配、bundle 内读、bundle
+    commit/flush 整批释放；write-once、无 checkpoint/无架构保存；
+  - `src/dst` class=SCRATCH_INT、vld=1；`pred_*` 永不使用 SCRATCH。
+- RV64 nil：RV64 golden/adapter 永不产生 class=9；P2X/P2BX 布局不改；默认
+  构建不变。
+
+#### 8.2.3 双立即数物化规则（S1，D4 绑定）
+
+- 记每个 op 的“可立即数源位置”（冻结 schema 的 SIMM/LITREF 位置）。
+  **单 `imm[63:0]` 承载语义**（canonical 化规则沿用 §7.1.2：SIMM signed6
+  符号扩展；D SIMM unsigned3 零扩展；LITREF width0 符号扩展；width1 全
+  64 位）：
+  1. 0 个立即数源：`imm=0, imm_kind=NONE`；
+  2. 1 个立即数源：该 canonical 64-bit 值入 `imm`（INLINE），对应源引用
+     `vld=0`（与既有 §7.1/§7.2 一致）；
+  3. **2 个立即数源**：保留**操作数序在前**的源值在 `imm`（INLINE），把
+     **后者**物化进新的 `SCRATCH_INT k`：
+     - 物化 piece（紧邻消费者 piece 之前、同一 `fault_slot`、`macro_t` 复制、
+       `group_seq` 在前、`first/last` 按整 bundle 边界）：
+       `INT_ALU/ADD(0x00)`，`dst={SCRATCH_INT,k,vld=1}`，
+       `src0={INT,r0,vld=1}`（读常量 0），`src1 invalid`，
+       `imm=后者 canonical 64-bit 值`，`imm_kind=INLINE`，
+       `operand_size=B64`，`result_mode=NONE`，`PREDICATED=0`，`attrs=0`；
+       结果 `0 + imm = imm`（全 64 位精确）。**无需新 FN、不改编码。**
+     - 消费者 piece：后者源位置改用 `{SCRATCH_INT,k,vld=1}`；前者立即数
+       入 `imm`；`imm_kind=INLINE`；其余字段按原映射表。
+  - 操作数序“前者/后者”定义：
+    - 双寄存器源类（ALU/shift/mul/div/cmp/sel/carry）：`ra`=src0 为前者，
+      `rb`=src1 为后者（`sel` 真选 src0、假选 src1不变；`cmp` 有/无符号
+      与左右序不变；carry `ra/rb` 同）；
+    - D-half：B=src0 为前者，C=src1 为后者（两者均 SIMM 时零扩展）；
+    - `st`（base_imm）：`imm` 恒为 memory offset（该 op 的 offset 总是
+      SIMM/LITREF）；若 `rt` 为立即数/literal → 物化 `rt` 到 SCRATCH，`ST`
+      `src2=SCRATCH`；若 `rt` 为 GPR/TEMP → `src2=rt`（不物化）；
+    - `stx`（base_idx）：`imm` 约定恒 `0/NONE`（无 offset）；若 `rt` 为
+      立即数/literal → 物化 `rt` 到 SCRATCH，`ST`(INDEXED) `src2=SCRATCH`、
+      `imm=0/NONE`；否则正常 `src2=rt`；
+    - 单立即数源操作（`not`、`ld` offset、直接 `jmp/call`、D `not`）沿用原
+      单 imm 规则，不物化。
+- **执行侧判别不引入新字段**：双源 op 在 `imm_kind=INLINE` 时，`imm` 对应
+  `src0/src1` 中唯一 `vld=0` 的可立即数源位置（物化后保证至多 1 个）；
+  base_imm 内存 op 约定 `imm`=offset；indexed 内存 op `imm=NONE`；单源 op
+  按 FN/arity。D4 断言双立即数未物化状态不得进入执行（illegal/占位除外）。
+- **展开影响**：双立即数 op 最多 2 piece；`st/stx` data 立即数 2 piece；
+  与 AMO 4 piece 组合下 **p_max = 4，N_max = 13×4 = 52 ≤ 64**（无 decoder
+  侧 fence；见 OQ-13）；D4 逐 op 展开表须加入物化 piece 行与字段/顺序证明。
+
+#### 8.2.4 AMO 4-piece 映射（S2 落契约）
+
+冻结 AMO piece 表（替换契约 §7.7 的 3-piece；`amo<op>.<sz> rd, rt, [ra]`）：
+
+| 顺序 | piece | op_class / FN | 字段映射（冻结） |
+|---:|---|---|---|
+| 1 | load-old | `LOAD / LD_AMO(0x93)` | `dst={SCRATCH_INT,k_old,vld=1}`；`src0=ra` (INT GPR)；`src1/src2 invalid`；`imm=0/NONE`；`operand_size=B32/B64`；`.w→result_mode=W32`、`.d→NONE`；attrs[4/5]=aq/rl；`fault_slot=parent`；`PC_SRC=0` |
+| 2 | ALU-new | `INT_ALU / <SWAP|ADD|AND|OR|XOR|MIN|MAX|MINU|MAXU>` | `dst={SCRATCH_INT,k_new,vld=1}`；`src0={SCRATCH_INT,k_old,vld=1}`；`src1=rt`（原 GPR/TEMP user，KINDS_DATA 恒为 reg/temp）；`imm=NONE`；`operand_size=B32/B64`；`.w→W32`、`.d→NONE`；aq/rl 复制；`fault_slot=parent` |
+| 3 | store-new | `STORE_ADDR / ST_AMO(0xA3)` | `dst invalid`；`src0=ra` (INT GPR)；`src1 invalid`；`src2={SCRATCH_INT,k_new,vld=1}`；`imm=0/NONE`；`operand_size` 按访问宽度；`result_mode=NONE`；aq/rl 复制；`fault_slot=parent` |
+| 4 | rd=old | `INT_ALU / MOV(0x07)` | `dst=rd`（GPR/TEMP；rd=r0 ⇒ `dst.vld=0`，仍发此 piece 保持 4-piece 统一）；`src0={SCRATCH_INT,k_old,vld=1}`；`src1/src2 invalid`；`imm=NONE`；`operand_size=B64`；`result_mode=NONE`；aq/rl 复制；`fault_slot=parent` |
+
+- piece1/2/3/4 顺序固定；**copy 必须在 store 之后**（保证 `rd==ra` 或
+  `rd==rt` 别名时，base/data 读取均先于 rd 写回；piece1 写内部 old、不写
+  任何架构寄存；piece4 才写 rd）。`rt` 与 `ra`/`rd` 别名全部由该结构天然
+  正确；`rd==r0` 时结果丢弃但内存更新照常。
+- `swap`：ALU piece 语义 `new=rt`（按既有 SWAP FN 语义映射，`k_old` 仍
+  供 piece4 rd=old 使用）；其余 8 op 按既有 FN 语义。
+- `.w`：piece1 old 经 `B32+W32` 符号扩展入 `k_old`；piece2 按 `B32+W32`
+  算 32 位新值并符号扩展入 `k_new`；piece3 `operand_size=B32` 写低 32；
+  piece4 `B64/NONE` 把符号扩展后的 64-bit old 复制给 rd（架构结果正确）。
+- `.aq/.rl` 属性复制到全部 4 piece；**不生成 decoder-side fence**（OQ-13）；
+  LSU/commit 按属性 + 原子标记执行；SC 仍是单 piece `ST_EXCL`（§7.8 不改）。
+- 展开上界/风险回写：§7.15 `p_max=4`、`N_max=13×4=52≤64`；§11 R8/R9/R24
+  文本更新；DBQ/`group_seq` 6-bit 仍余量 12，无需扩宽。
+
+### 8.3 S3 `.w` 谓词化 RESULT_MODE（详细）
+
+- 采用**显式枚举**：`RESULT_MODE` 新增 `MERGE_W32=9`；与既有 `W32=3`、
+  `MERGE64=8` 并列：
+  - `.d` 谓词化 ALU：`operand_size=B64 + result_mode=MERGE64(8)`（真守卫写
+    64-bit 结果；假守卫保留旧 64-bit）；
+  - `.w` 谓词化 ALU：`operand_size=B32 + result_mode=MERGE_W32(9)`（真守卫
+    写低 32 位结果并按 W32 符号扩展至 64；假守卫保留旧 64-bit）；
+  - 非法组合（断言/golden 拒绝）：`MERGE64` 伴 B32、`MERGE_W32` 伴 B64。
+- 理由：保持字段正交（`operand_size` 管运算宽度，`result_mode` 管完整
+  结果变换），执行侧/验证/golden 无需“看 operand_size 解释 MERGE64”的
+  隐式复合语义；值 9 空闲、加法不变 RV64。契约 §6.5 停用阻断、§7.13
+  `.w` 改为上述明确组合；U0 在 `RESULT_MODE` 固化 9；`.w` STOP-S3 关闭。
+
+### 8.4 OQ-7..OQ-13 裁决（一行一项）
+
+| OQ | 裁决（对 NOTES 候选的确认/修正） |
+|---|---|
+| **OQ-7** | **确认** `commit_kind` 全 NWISA 一律 `GROUP`；序列化经 `macro_t.serial_before/serial_after` 表达；含合法 `fence/ifence/syscall/ebreak` 的 bundle 默认 `serial_before=serial_after=1`（否则 0）；`COMMIT_SERIAL`/`NORMAL` 不用于 NWISA；`.so` 不生成 fence。契约 §6.9（I-11）保持并删“待确认”标记。 |
+| **OQ-8** | **确认** `bf_fetch_exc_vec` 采用 uISA `EXC_CLASS` 值 `1=FETCH_ACCESS, 2=FETCH_PAGE, 3=FETCH_MISALIGNED`（`vld=1` 时 0/4..31 协议违例）；不携带 C910 4-bit 原始向量（保持 A/B 实现中立性）；D2 wrapper/Pass3/7 负责 C910 cause↔EXC_CLASS 映射与 CSR mtval/cause 映射。 |
+| **OQ-9** | **确认** `syscall/ebreak` 的 decoder 期 `macro_t.exception_class/exception_valid = NONE/0`（不是 decoder ILLEGAL/取指异常）；运行时同步陷入由 SYSTEM µop/Pass7 触发；`isa_meta.trap_present=1`/`control_flow_kind=TRAP` 提供返回点元数据（返回点=下一 bundle 入口/分支目标）；Pass4 不得把 decoder exception_valid 与 trap 混淆。 |
+| **OQ-10** | **确认** DLC 多违规 `rule_id` 优先级以现有 `core/nwisa/dec/decoder.py` 的 raise 检查顺序为唯一 gate 权威（不改 decoder.py）；D1 用它对精确字节串实算期望 `rule_id`，D3 按同序实现；多违规顺序属确定性验证约定，不改变任何冻结语义。 |
+| **OQ-11** | **确认** `bf_len_bytes=0` 仅两种特例：DLC-01 不可定界 frame（`fetch_exc_vld=0`、`bf_data[31:0]`=header 字、producer halt）与取指异常且 header 未知（`fetch_exc_vld=1`、data 无关、len=0）；redirect PC 非 4B 对齐时 producer 发 `len=0 + FETCH_MISALIGNED` 并 halt；decoder 不消费 `bf_redirect_*`、只由 `flush` 清状态；任何改变取指流的 redirect 必须伴随使陈旧 frame 失效的 `flush`。 |
+| **OQ-12** | **确认** `nop` 默认 `operand_size=B8(0)`、`result_mode=NONE(0)`、`imm=0/NONE`、src/dst/pred invalid；非法/取指异常占位 µop 全零默认（`B8/NONE`、`attrs=0`、`fault_slot=0`、`SEQ`、`first=last=1`、`group_seq=0`、`macro_ref=0`、`commit_kind=GROUP`、`inst_len=bf_len/0` 特例）由 D1/D4 golden 采纳；不改变语义。 |
+| **OQ-13** | **否决“首尾 shared pair fence 实现 aq/rl”**：首/尾 2 个 FENCE 只约束 bundle 与外部，**不约束 bundle 内 aq/rl 操作与同 bundle 其他访存之间的顺序**（acquire 需该操作先于其后访存；release 需先前访存先于该操作；bundle 原子提交与内存序正交），故语义不足。**修正裁决：D4 对 `.aq/.rl` 一律不生成 decoder-side fence piece（fence 计数=0）；属性 `attributes[4]/[5]` 是唯一载体并复制到全部 piece；Pass 6 LSU/commit 必须按属性实现逐 op 排序（含 bundle 内）。契约 §7.7/I-14/§7.15 删除 shared 首尾 fence 机制；任何旧式 fence 回退若将来仍需，须按每个 memory-op 边界放置并另行 oracle 批准（不在当前映射内）。** 显式 `fence/ifence` 操作本身仍映射 `BARRIER/FENCE(FENCE_I)` 1 piece 不变。 |
+
+### 8.5 回写清单（D0/契约升版必须逐条应用）
+
+1. §6.1 diff 增 `SCRATCH_INT=9`（class）与 `MERGE_W32=9`；§6.4 宽度断言
+   NWISA 逻辑 uop 仍 **202 bit**（无 `imm2`）；§6.5 增 MERGE_W32；§6.7
+   注明 STORE_DATA 不使用；§6.11 写 ref 0 保留/1..255/分配归属与反压；
+   §6.13 nil 证据增 SCRATCH 与 MERGE_W32（RV64 不产生）。
+2. §7.1.2/§7.9 增双立即数物化规则与 `imm` 唯一源判别；§7.2 行更新
+   `st/stx`（rt 立即数物化）、`cmp/sel/carry/D`（双立即数）；§7.7 AMO
+   改 4-piece 表；§7.13 `.w`→MERGE_W32；§7.14 D 双立即数说明；§7.15
+   p_max=4、N_max=52、删除 fence 项；§7.3 不变；§7.6 STX data 立即数
+   物化；§7.8 LR/SC 不变。
+3. §5.1/C10 DBQ 下限改 **≥6 record / ≥30 op 槽**（推荐 8/32）；§11 R8/R9/
+   R10/R11/R12/R13/R24 文本与 §12 STOP 索引全部标记 closed/updated
+   （S1/S2/S3/S4/S5/S6 关闭；OQ-7..13 已裁决并入正文；不保留阻断项）。
+4. U0 固化：REG_CLASS 9、RESULT_MODE 9、其余加法不变；D1 golden 映射模型
+   纳入 SCRATCH/mat-piece/4-piece AMO/MERGE_W32 期望；D4 展开矩阵与
+   `N≤64` 证明相应更新；D2 若已选 DBQ 参数需满足新下限并报告。
+5. 回写后契约与本文冲突处一律以本节（round-2）为准，其余仍以 round-1
+   ADJ 为准；任何语义/编码重开不在范围。
