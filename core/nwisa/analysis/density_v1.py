@@ -11,9 +11,11 @@ Amendment round:
                        ordinal streams co-located in a lane (bounded byte mux);
       - "word_local" : alternative bit-packed-within-32-bit-word (reported for
                        comparison; serial packing state, not preferred).
-  * M-1: D duplex capture modeled both optimistically (any two eligible ops)
-    and constrained (adjacent stream ops only + R6 same-group RAW/WAW legality
-    + canonical low-half/high-half order); both capture rates and bpo shown.
+  * M-1/R-2: D duplex capture modeled optimistically and constrained
+    (adjacent stream ops + R6 same-group RAW/WAW + canonical low/high order);
+    constrained is labeled as an UPPER BOUND because suffix/group constraints
+    beyond the modeled subset are not represented.  R-1 sentinels are counted
+    explicitly (unused O/D slots filled with EMPTY; padding bits unchanged).
   * B-2: density tables are re-run with the amended short-X catalog in
     catalog_draft.py; tail workloads are measured by tail_density.py.
   * M-2: no arbitrary catalog-vs-aux decomposition; total cost vs the
@@ -310,6 +312,8 @@ class PackResult:
     aux_bits_packed: int = 0
     aux_bytes: int = 0
     x_slots_used: int = 0
+    sentinel_o: int = 0
+    sentinel_d_halves: int = 0
     fmt_hist: Counter = field(default_factory=Counter)
 
     @property
@@ -406,6 +410,13 @@ def pack_v1(formats, ops, temp_limit=16, d_mode="optimistic",
         res.aux_bits_packed += sum(op.aux_bits_packed for op in prefix)
         res.aux_bytes += sum(op.aux_bytes for op in prefix)
         res.x_slots_used += xw
+        # R-1 sentinel accounting: unused O slots and unused D halves are
+        # filled with EMPTY sentinels; they occupy the same padding slots so
+        # bit totals/density are unchanged.
+        res.sentinel_o += (f["nO"] - o_used)
+        res.sentinel_d_halves += 2 * (f["nD"] - d_used)
+        assert (f["nO"] - o_used) + (f["nD"] - d_used) <= (
+            f["payload_slots"] - used_slots), "sentinel slots exceed padding"
         res.fmt_hist[f["fmt"]] += 1
         start += m
     assert res.ops == n_ops
@@ -426,6 +437,8 @@ def _result_dict(r, label=""):
         "x_slots_per_op": r.x_slots_used / r.ops,
         "fmt_hist": r.fmt_hist,
         "bundles": r.bundles,
+        "sentinel_o": r.sentinel_o,
+        "sentinel_d_halves": r.sentinel_d_halves,
     }
 
 
@@ -522,8 +535,10 @@ def main():
               % (mix, rbp["t4_bpo"], rbp["bpo"], rhyb["bpo"], rba["bpo"],
                  rba["bpo"] - rbp["bpo"], rhyb["bpo"] - rbp["bpo"]))
 
-    print("\nD-pair capture at p_dup=0.5 (byte_aligned primary):")
-    print("mix        optimistic_dpx% constrained_dpx%  opt_bpo  con_bpo  "
+    print("\nD-pair capture at p_dup=0.5 (byte_aligned primary; constrained "
+          "is an UPPER BOUND: adjacency+R6 only, suffix/group constraints not "
+          "modeled):")
+    print("mix        optimistic_dpx% constrained_dpx%(UB)  opt_bpo  con_bpo  "
           "delta_bpo")
     for mix in PROTO.MIXES:
         proto_ops, aug = _prep_stream(mix, 0.5, args.n, args.seed,
@@ -532,9 +547,11 @@ def main():
                           "byte_aligned", "optimistic")
         rc = _pack_stream(proto_ops, aug, forms, mix, 0.5,
                           "byte_aligned", "constrained")
-        print("%-10s %14.1f %16.1f  %7.2f  %7.2f  %+8.2f"
+        print("%-10s %14.1f %18.1f  %7.2f  %7.2f  %+8.2f  "
+              "sentinel_O=%d sentinel_Dhalf=%d"
               % (mix, ro["dpx"], rc["dpx"], ro["bpo"], rc["bpo"],
-                 rc["bpo"] - ro["bpo"]))
+                 rc["bpo"] - ro["bpo"], ro["sentinel_o"],
+                 ro["sentinel_d_halves"]))
 
     print("\nGuard-frequency sensitivity at p_dup=0.5 (byte_aligned, "
           "optimistic D; modifier/carry at measured synthetic rates):")

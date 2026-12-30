@@ -124,6 +124,15 @@ def allocate_opcodes():
                 "family": e["op_class"],
             })
             code += 1
+    # R-1: reserved O-slot EMPTY sentinel at 0xB2 (first free code).
+    assert code == 0xB2, "expected sentinel at 0xB2, got 0x%02X" % code
+    entries.append({
+        "opcode": code,
+        "range": "sentinel_o",
+        "mnemonic": "EMPTY",
+        "size": None, "cond": None, "family": None,
+    })
+    code += 1
     return entries, code
 
 
@@ -224,11 +233,17 @@ def compute():
         + len(not_like) * 4
 
     alloc_entries, alloc_used = allocate_opcodes()
-    assert alloc_used == base_total + guard_variant_points + mod_presence_points
+    semantic_total = base_total + guard_variant_points + mod_presence_points
+    assert semantic_total == 178
+    assert alloc_used == semantic_total + 1   # + O sentinel 0xB2
     out = {
         "allocation_entries": alloc_entries,
         "allocation_used": alloc_used,
+        "semantic_opcode_points": semantic_total,
+        "sentinel_o_opcode": 0xB2,
+        "sentinel_used": 1,
         "free_opcode_range": [alloc_used, 255] if alloc_used <= 255 else None,
+        "free_opcode_count": (256 - alloc_used) if alloc_used <= 256 else 0,
         "spec_version": SPEC.SPEC_VERSION,
         "n_operations_in_table": len(SPEC.OPS),
         "base_opcode_points": base_total,
@@ -254,11 +269,9 @@ def compute():
             "total_with_base": mod_full_total,
             "overflow_over_256": mod_full_total - 256,
         },
-        "redesign_total": base_total + guard_variant_points
-                            + mod_presence_points,
+        "redesign_total": semantic_total,
         "opcode_space": 256,
-        "redesign_headroom": 256 - (base_total + guard_variant_points
-                                    + mod_presence_points),
+        "redesign_headroom": 256 - alloc_used,
         "d_table": {
             "opcode_bits": 4,
             "flag_bits": 3,
@@ -268,7 +281,8 @@ def compute():
             "flag_states": 8,
             "not_valid_flag_states": 4,
             "legal_op_variant_combos": d_legal_combos,
-            "reserved_opcodes": 16 - len(d_functions),
+            "sentinel_d_opcode": 9,
+            "reserved_opcodes": 16 - len(d_functions) - 1,
         },
     }
     return out
@@ -313,27 +327,31 @@ def render_text(out):
                  % out["guard_presence_variants"]["points"])
     lines.append("  + modifier-presence variants                %4d"
                  % out["modifier_presence_variants"]["points"])
-    lines.append("  = redesign total                            %4d / 256"
+    lines.append("  = redesign semantic total                   %4d / 256"
                  % out["redesign_total"])
-    lines.append("  headroom                                    %4d"
-                 % out["redesign_headroom"])
+    lines.append("  + O-slot EMPTY sentinel (0xB2, R-1)         %4d"
+                 % out["sentinel_used"])
+    lines.append("  = allocated incl. sentinel                  %4d / 256"
+                 % out["allocation_used"])
+    lines.append("  free reserved (0xB3..0xFF)                  %4d"
+                 % out["free_opcode_count"])
     cf = out["modifier_full_opcode_variants_counterfactual"]
     lines.append("  counterfactual full modifier combos as opcodes:"
                  " total %d / 256 (overflow +%d)"
                  % (cf["total_with_base"], cf["overflow_over_256"]))
-    for rng in ("base", "guard_variant", "modifier_variant"):
+    for rng in ("base", "guard_variant", "modifier_variant", "sentinel_o"):
         es = [e for e in out["allocation_entries"] if e["range"] == rng]
         lines.append("  allocation %-16s codes 0x%02X..0x%02X (%d)"
                      % (rng, es[0]["opcode"], es[-1]["opcode"], len(es)))
-    lines.append("  free opcode range: 0x%02X..0xFF (%d codes)"
-                 % (out["free_opcode_range"][0], out["free_opcode_range"][1]
-                    - out["free_opcode_range"][0] + 1))
+    lines.append("  free opcode range: 0x%02X..0xFF (%d codes; reserved for "
+                 "future V/M/A, 0xB3-0xFF ILLEGAL in v1.0)"
+                 % (out["free_opcode_range"][0], out["free_opcode_count"]))
     d = out["d_table"]
     lines.append("")
-    lines.append("D-syllable table: %d functions; 8 state flags (size + B/C "
-                 "imm), not uses 4 (C_imm must 0) ="
-                 " %d / %d op/variant codes; %d function-size pairs (%d reserved"
-                 " opcodes)"
+    lines.append("D-syllable table: %d functions (opcodes 0..8); D sentinel "
+                 "opcode 9; 8 state flags (not uses 4) ="
+                 " %d / %d op/variant codes; %d function-size pairs; %d reserved"
+                 " opcodes 10..15"
                  % (len(d["functions"]),
                     d["legal_op_variant_combos"], d["codes_total"],
                     d["function_size_pairs"], d["reserved_opcodes"]))

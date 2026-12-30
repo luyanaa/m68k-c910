@@ -58,18 +58,18 @@ def segment_ops(ops, seed):
 def _mk_formats(tuples):
     specs = [(i, a, b, c, d, "") for i, (a, b, c, d) in enumerate(tuples)]
     errs = [e for e in CAT.validate_catalog(specs)
-            if not (e.startswith("coverage: no short X"))]
+            if not e.startswith("coverage:")]
     if errs:
         raise RuntimeError("invalid test catalog: %s" % errs)
     return CAT.make_formats(specs)
 
 
-def pack_tail(formats, ops, x_mode="byte_aligned", d_mode="optimistic"):
+def pack_tail(formats, ops, seed, x_mode="byte_aligned", d_mode="optimistic"):
     total_bits = 0
     total_ops = 0
     bundles = 0
     fmt_hist = Counter()
-    for seg in segment_ops(ops, 1234):
+    for seg in segment_ops(ops, seed):
         r = DV.pack_v1(formats, seg, temp_limit=16,
                        d_mode=d_mode, x_mode=x_mode)
         total_bits += r.total_bits
@@ -79,12 +79,12 @@ def pack_tail(formats, ops, x_mode="byte_aligned", d_mode="optimistic"):
     return total_bits / total_ops, bundles, fmt_hist
 
 
-def pack_t4_tail(proto_ops, mix, p):
+def pack_t4_tail(proto_ops, mix, p, seed):
     total_bits = 0
     total_ops = 0
     bundles = 0
     freeze = DV.PROTO.make_freeze_catalog()
-    for seg in segment_ops(proto_ops, 1234):
+    for seg in segment_ops(proto_ops, seed):
         r = DV.PROTO.fast_pack("T4", freeze, seg, mix, p,
                                DV.PROTO.TEMP_ARCH_CAP)
         total_bits += r.total_bits
@@ -101,17 +101,18 @@ def main():
 
     old_fm = _mk_formats(OLD_16_TUPLES)
     new_fm = CAT.make_formats()
-    print("Tail-heavy density (forced 1-3 op segments; n=%d, seed=%d; "
-          "byte_aligned primary, optimistic D)" % (args.n, args.seed))
+    print("Tail-heavy density (SYNTHETIC forced-segment proxy model, not a "
+          "measured binary layout; 1-3 op segments 40/35/25%%; n=%d, seed=%d; "
+          "byte_aligned primary, optimistic D upper bound)" % (args.n, args.seed))
     print("mix        p    T4_tail_bpo  old16_tail_bpo  new16_tail_bpo  "
           "new-old   new-T4")
     for mix in DV.PROTO.MIXES:
         rates = DV.MIX_RATES[mix]
         for p in (0.0, 0.5, 1.0):
             proto_ops, aug = DV._prep_stream(mix, p, args.n, args.seed, rates)
-            t4_bpo, _ = pack_t4_tail(proto_ops, mix, p)
-            old_bpo, _, _ = pack_tail(old_fm, aug)
-            new_bpo, new_bundles, new_hist = pack_tail(new_fm, aug)
+            t4_bpo, _ = pack_t4_tail(proto_ops, mix, p, args.seed)
+            old_bpo, _, _ = pack_tail(old_fm, aug, args.seed)
+            new_bpo, new_bundles, new_hist = pack_tail(new_fm, aug, args.seed)
             print("%-10s %4.2f  %11.2f  %14.2f  %14.2f  %+8.2f %+8.2f"
                   % (mix, p, t4_bpo, old_bpo, new_bpo,
                      new_bpo - old_bpo, new_bpo - t4_bpo))
@@ -120,7 +121,7 @@ def main():
     for mix in DV.PROTO.MIXES:
         proto_ops, aug = DV._prep_stream(mix, 0.5, args.n, args.seed,
                                          DV.MIX_RATES[mix])
-        _, _, hist = pack_tail(new_fm, aug)
+        _, _, hist = pack_tail(new_fm, aug, args.seed)
         short = [(f["fmt"], f["name"], hist[f["fmt"]])
                  for f in new_fm if f["bundle_bits"] <= 128 and hist[f["fmt"]]]
         print("  %-10s %s" % (mix, short))
