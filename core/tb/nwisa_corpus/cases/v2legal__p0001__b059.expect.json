@@ -1,0 +1,228 @@
+{
+  "bundle_index": 59,
+  "case_id": "v2legal__p0001__b059",
+  "category": "v2corpus_legal_sample",
+  "decode": {
+    "bundle_pc": 2147485320,
+    "cor": [
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 0,
+        "form": 0,
+        "guard_pred": 19,
+        "guard_vld": 1,
+        "opcode": 121,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 58,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 3,
+            "idx": 0,
+            "imm": 18446744073709551605,
+            "imm_w": 1
+          },
+          {
+            "cat": 3,
+            "idx": 0,
+            "imm": 31,
+            "imm_w": 1
+          }
+        ],
+        "ord": 0
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 1,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 4,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 18,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 5,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 8,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      },
+      {
+        "aux_cin": 26,
+        "aux_cout": 3,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 2,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 32,
+        "opnd": [
+          {
+            "cat": 1,
+            "idx": 9,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 4,
+            "idx": 0,
+            "imm": 277983522903900791,
+            "imm_w": 2
+          },
+          {
+            "cat": 0,
+            "idx": 53,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 3,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 38,
+        "opnd": [
+          {
+            "cat": 2,
+            "idx": 5,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 2,
+            "idx": 0,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 0,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 4,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 7,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 59,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 3,
+            "idx": 0,
+            "imm": 2,
+            "imm_w": 1
+          },
+          {
+            "cat": 0,
+            "idx": 40,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 5,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 6,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 45,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 1,
+            "idx": 9,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 47,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      }
+    ],
+    "dlc_rule": 0,
+    "fetch_exc_class": 0,
+    "fetch_exc_vld": 0,
+    "fmt": 10,
+    "illegal": 0,
+    "len_bytes": 48,
+    "real_op_count": 6
+  },
+  "expect": "accept",
+  "expected_exception_class": "NONE",
+  "expected_rule_id": null,
+  "fmt": 10,
+  "len_bytes": 48,
+  "pc": "0x80000688",
+  "source": "core/nwisa/tests/v2corpus/legal/p0001/case.nwisa"
+}

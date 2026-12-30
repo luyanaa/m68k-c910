@@ -1,0 +1,330 @@
+{
+  "bundle_index": 1,
+  "case_id": "feature__atomics_amo_all_ops_semantics__b001",
+  "category": "feature",
+  "decode": {
+    "bundle_pc": 2147483708,
+    "cor": [
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 0,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 95,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 10,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 20,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 49,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 1,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 98,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 11,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 21,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 50,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 2,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 169,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 12,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 22,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 51,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 1
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 3,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 100,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 13,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 23,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 52,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 4,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 99,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 14,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 24,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 53,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 5,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 102,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 15,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 25,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 54,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 6,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 101,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 16,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 26,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 55,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 7,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 176,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 17,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 27,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 56,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 2
+      },
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 8,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 103,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 18,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 28,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 0,
+            "idx": 57,
+            "imm": 0,
+            "imm_w": 0
+          }
+        ],
+        "ord": 0
+      }
+    ],
+    "dlc_rule": 0,
+    "fetch_exc_class": 0,
+    "fetch_exc_vld": 0,
+    "fmt": 11,
+    "illegal": 0,
+    "len_bytes": 60,
+    "real_op_count": 9
+  },
+  "expect": "accept",
+  "expected_exception_class": "NONE",
+  "expected_rule_id": null,
+  "fmt": 11,
+  "len_bytes": 60,
+  "pc": "0x8000003c",
+  "source": "core/nwisa/tests/feature/cases/atomics_amo_all_ops_semantics/case.nwisa"
+}

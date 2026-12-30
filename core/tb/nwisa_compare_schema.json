@@ -1,0 +1,133 @@
+{
+  "dc_templates": [],
+  "decode": {
+    "config_key": "decode",
+    "cor_fields": [
+      "form",
+      "opcode",
+      "d_func",
+      "d_size",
+      "fault_slot",
+      "guard_vld",
+      "guard_pred",
+      "be",
+      "ord",
+      "aux_pq",
+      "aux_cout",
+      "aux_cin"
+    ],
+    "cor_list_key": "cor",
+    "dbr_fields": [
+      "bundle_pc",
+      "len_bytes",
+      "fmt",
+      "illegal",
+      "dlc_rule",
+      "fetch_exc_vld",
+      "fetch_exc_class",
+      "real_op_count"
+    ],
+    "opnd_count": 3,
+    "opnd_fields": [
+      "cat",
+      "idx",
+      "imm",
+      "imm_w"
+    ],
+    "opnd_list_key": "opnd",
+    "sources": "golden = core/tb/nwisa_golden_decode.py (decoder.py authority); RTL = D3 adapter JSONL",
+    "strict_keys": true
+  },
+  "description": "D1 Lane-A-style JSONL field-level comparison schema for NWISA RTL vs golden. Tolerances: none (exact integer equality) unless a whitelist entry explicitly classifies a recorded difference or D_dc X/don't-care field.",
+  "map": {
+    "config_key": "map",
+    "macro_fields": [
+      "pc_off",
+      "inst_len",
+      "exception_class",
+      "exception_valid",
+      "serial_before",
+      "serial_after",
+      "privileged",
+      "assist",
+      "restartable",
+      "commit_kind",
+      "control_flow_kind",
+      "isa_meta_ref"
+    ],
+    "record_keys": [
+      "macro_t",
+      "uops"
+    ],
+    "sources": "golden = core/tb/nwisa_uop_map_golden.py (\u00a77/\u00a76); RTL = D4 mapper/packer adapter JSONL; D4 flattens emitted packet uops in program order to per-bundle map.uops",
+    "strict_keys": true,
+    "uop_fields": [
+      "op_class",
+      "function_id",
+      "ext_func",
+      "src0_class",
+      "src0_idx",
+      "src0_vld",
+      "src1_class",
+      "src1_idx",
+      "src1_vld",
+      "src2_class",
+      "src2_idx",
+      "src2_vld",
+      "dst_class",
+      "dst_idx",
+      "dst_vld",
+      "pred_src_class",
+      "pred_src_idx",
+      "pred_src_vld",
+      "pred_dst_class",
+      "pred_dst_idx",
+      "pred_dst_vld",
+      "operand_size",
+      "result_mode",
+      "imm",
+      "imm_kind",
+      "pc_src",
+      "macro_ref",
+      "group_seq",
+      "first",
+      "last",
+      "attributes",
+      "fault_slot"
+    ],
+    "uop_list_key": "uops"
+  },
+  "row": {
+    "case_key": "case_id",
+    "optional_keys": [
+      "pc",
+      "bundle_hex",
+      "len_bytes",
+      "fmt",
+      "expect",
+      "expected_rule_id",
+      "expected_exception_class",
+      "source",
+      "notes",
+      "meta"
+    ],
+    "required_keys": [
+      "case_id",
+      "decode",
+      "map"
+    ]
+  },
+  "schema": "nwisa-compare-schema-1",
+  "tolerances": "none; compare exact",
+  "value_encoding": {
+    "illegal_decode": "illegal=1 rows carry real_op_count=0 and cor=[] (no COR partial leakage)",
+    "ints": "JSON integers; RTL adapters may also emit decimal/0x-prefixed strings, normalized before exact compare",
+    "x_token": "string 'x'/'X' (any length) means 4-state unknown; allowed only when a D_dc whitelist entry covers the field; otherwise it is a mismatch (golden never emits x)"
+  },
+  "whitelist_classes": {
+    "A_representation": "documented representation difference (adjudicated only)",
+    "B_golden_accept": "compiler/checker-level difference, not an architecture DLC gate (adjudicated only)",
+    "C_none": "forbidden: no open STOP/exemption is permitted by the frozen contract",
+    "D_dc": "X/don't-care bit or allocator-owned field (template; must be explicit, disabled by default)"
+  }
+}

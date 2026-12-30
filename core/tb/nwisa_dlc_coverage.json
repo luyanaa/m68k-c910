@@ -1,0 +1,292 @@
+{
+  "cases": 174,
+  "errors": 0,
+  "missing": [],
+  "per_rule": {
+    "DLC-01": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 1,
+      "reject": 3,
+      "subconditions": [
+        "fmt16",
+        "fmt63",
+        "priority_01_over_02"
+      ]
+    },
+    "DLC-02": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 2,
+      "reject": 4,
+      "subconditions": [
+        "priority_02_over_06",
+        "priority_02_over_18",
+        "reserved_nonzero"
+      ]
+    },
+    "DLC-03": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 3,
+      "reject": 5,
+      "subconditions": [
+        "priority_03_over_13",
+        "priority_03_over_20",
+        "priority_03_over_23",
+        "width0_idx_eq_nL",
+        "width0_idx_gt_nL"
+      ]
+    },
+    "DLC-04": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 3,
+      "reject": 6,
+      "subconditions": [
+        "priority_04_over_13",
+        "priority_04_over_20",
+        "priority_04_over_23",
+        "width1_odd_index",
+        "width1_pair_overflow"
+      ]
+    },
+    "DLC-05": {
+      "accept": 3,
+      "compile": 0,
+      "priority": 0,
+      "reject": 0,
+      "subconditions": [
+        "accept_full64_true",
+        "accept_signed32_fit"
+      ]
+    },
+    "DLC-06": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 3,
+      "reject": 5,
+      "subconditions": [
+        "priority_06_over_11",
+        "priority_06_over_13",
+        "priority_06_over_16",
+        "unused_pos0_nonzero",
+        "unused_pos2_nonzero"
+      ]
+    },
+    "DLC-07": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 0,
+      "reject": 3,
+      "subconditions": [
+        "cmp_odd",
+        "cmp_p0",
+        "cmp_p1"
+      ]
+    },
+    "DLC-08": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 0,
+      "reject": 5,
+      "subconditions": [
+        "pred_logic_p0_dest"
+      ]
+    },
+    "DLC-09": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 0,
+      "reject": 4,
+      "subconditions": [
+        "carry_cout_p0"
+      ]
+    },
+    "DLC-10": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 0,
+      "reject": 2,
+      "subconditions": [
+        "atomic_be_none",
+        "atomic_be_ord"
+      ]
+    },
+    "DLC-11": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 4,
+      "reject": 7,
+      "subconditions": [
+        "overflow_one_over",
+        "overflow_x2",
+        "overflow_zero_x",
+        "priority_11_over_06",
+        "priority_11_over_09",
+        "priority_11_over_13",
+        "priority_11_over_19"
+      ]
+    },
+    "DLC-12": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 1,
+      "reject": 7,
+      "subconditions": [
+        "grp_ge_payload",
+        "grp_on_l",
+        "grp_on_last_op",
+        "grp_on_x",
+        "grp_on_zero_op",
+        "priority_12_over_21"
+      ]
+    },
+    "DLC-13": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 4,
+      "reject": 11,
+      "subconditions": [
+        "aux_high_bits_carry",
+        "aux_high_bits_guard",
+        "aux_high_bits_modifier",
+        "litref_role_conflict_32_vs_64",
+        "priority_13_over_09",
+        "priority_13_over_10",
+        "priority_13_over_16",
+        "priority_13_over_22",
+        "unreferenced_l_nonzero",
+        "unused_x_nonzero"
+      ]
+    },
+    "DLC-14": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 1,
+      "reject": 5,
+      "subconditions": [
+        "d_not_c_imm_set",
+        "d_not_c_nonzero",
+        "d_reserved_10",
+        "d_reserved_15",
+        "priority_14_over_17"
+      ]
+    },
+    "DLC-15": {
+      "accept": 0,
+      "compile": 1,
+      "priority": 0,
+      "reject": 0,
+      "subconditions": [
+        "compile_catalog_invariant"
+      ]
+    },
+    "DLC-16": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 1,
+      "reject": 4,
+      "subconditions": [
+        "atomic_so_amo",
+        "atomic_so_lr_sc",
+        "priority_16_over_10"
+      ]
+    },
+    "DLC-17": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 4,
+      "reject": 11,
+      "subconditions": [
+        "d_sentinel_field_nonzero",
+        "o_sentinel_opa_nonzero",
+        "o_sentinel_opb_nonzero",
+        "o_sentinel_opc_nonzero",
+        "priority_17_over_06",
+        "priority_17_over_12",
+        "priority_17_over_14",
+        "priority_17_over_18"
+      ]
+    },
+    "DLC-18": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 2,
+      "reject": 4,
+      "subconditions": [
+        "free_0xB2",
+        "free_0xFF",
+        "priority_18_over_06",
+        "priority_18_over_14"
+      ]
+    },
+    "DLC-19": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 4,
+      "reject": 12,
+      "subconditions": [
+        "base_non_gpr",
+        "data_rt_non_reg",
+        "dst_fpr",
+        "index_non_gpr",
+        "offset_bad_category",
+        "pred_role_bad",
+        "priority_19_over_03",
+        "priority_19_over_04",
+        "priority_19_over_07",
+        "priority_19_over_08",
+        "src_fpr"
+      ]
+    },
+    "DLC-20": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 0,
+      "reject": 3,
+      "subconditions": [
+        "offset_literal_hi_2048",
+        "offset_literal_lo_minus2049",
+        "offset_litref_width1"
+      ]
+    },
+    "DLC-21": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 0,
+      "reject": 3,
+      "subconditions": [
+        "cf_multiple",
+        "cf_not_last_group",
+        "trap_multiple"
+      ]
+    },
+    "DLC-22": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 1,
+      "reject": 3,
+      "subconditions": [
+        "all_d_sentinel",
+        "all_o_sentinel",
+        "priority_22_over_12"
+      ]
+    },
+    "DLC-23": {
+      "accept": 0,
+      "compile": 0,
+      "priority": 0,
+      "reject": 2,
+      "subconditions": [
+        "call_target_width1",
+        "jmp_target_width1"
+      ]
+    }
+  },
+  "required_subconditions": 96,
+  "rules": 23,
+  "schema": "nwisa-dlc-coverage-1",
+  "subcovered": 96,
+  "uncovered": 0
+}

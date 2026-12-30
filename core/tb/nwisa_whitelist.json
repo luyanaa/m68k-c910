@@ -1,0 +1,6 @@
+{
+  "schema": "nwisa-whitelist-1",
+  "description": "Adjudicated difference whitelist. Ships EMPTY per contract §9.1/§9.6 (no open blockers; zero unexplained mismatches required). Entries are machine-readable objects with class/stage/field/cases/note; class C_none is forbidden; class D_dc only permits an X/don't-care value where explicitly adjudicated.",
+  "entries": [],
+  "proposed": []
+}

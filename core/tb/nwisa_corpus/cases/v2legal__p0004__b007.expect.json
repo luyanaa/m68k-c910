@@ -1,0 +1,58 @@
+{
+  "bundle_index": 7,
+  "case_id": "v2legal__p0004__b007",
+  "category": "v2corpus_legal_sample",
+  "decode": {
+    "bundle_pc": 2147483864,
+    "cor": [
+      {
+        "aux_cin": 0,
+        "aux_cout": 0,
+        "aux_pq": 0,
+        "be": 0,
+        "d_func": 0,
+        "d_size": 0,
+        "fault_slot": 0,
+        "form": 0,
+        "guard_pred": 0,
+        "guard_vld": 0,
+        "opcode": 6,
+        "opnd": [
+          {
+            "cat": 0,
+            "idx": 51,
+            "imm": 0,
+            "imm_w": 0
+          },
+          {
+            "cat": 3,
+            "idx": 0,
+            "imm": 18446744073709551587,
+            "imm_w": 1
+          },
+          {
+            "cat": 4,
+            "idx": 0,
+            "imm": 14362894636088360275,
+            "imm_w": 2
+          }
+        ],
+        "ord": 0
+      }
+    ],
+    "dlc_rule": 0,
+    "fetch_exc_class": 0,
+    "fetch_exc_vld": 0,
+    "fmt": 4,
+    "illegal": 0,
+    "len_bytes": 16,
+    "real_op_count": 1
+  },
+  "expect": "accept",
+  "expected_exception_class": "NONE",
+  "expected_rule_id": null,
+  "fmt": 4,
+  "len_bytes": 16,
+  "pc": "0x800000d8",
+  "source": "core/nwisa/tests/v2corpus/legal/p0004/case.nwisa"
+}
