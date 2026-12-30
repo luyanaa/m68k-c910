@@ -1,24 +1,28 @@
 #!/usr/bin/env python3
-"""Machine-readable proposal for the NWISA v1.0 encoding catalog draft.
+"""Machine-readable FREEZE-CANDIDATE catalog draft for NWISA v1.0 encoding.
 
-Status: DESIGN PROPOSAL for oracle review (not a freeze), amendment round 2.
-Imports nwisa_spec.py read-only (via opcode_budget.py allocation); stdlib only.
+Status: oracle round-3 R-6..R-13 applied (pre-freeze candidate, not stamped).
+Imports nwisa_spec.py v0.4.3 read-only; stdlib only.
 
-Round-2 resolutions encoded here:
-  * R-1: O-slot EMPTY sentinel opcode 0xB2 and D-half EMPTY sentinel D opcode
-    9 (zero operations; not program-order/fault/R6/group); sentinel fields
-    zero; grp_mask on sentinel/zero-op slots 0; encoder fills unused O/D slots;
-    semantic opcodes 178 + sentinel 1 = allocated 179/256, free 77 (0xB3-0xFF).
-  * R-2: free O 0xB3-0xFF ILLEGAL in v1.0; per-opcode o_operand_schema
-    (opA/opB/opC allowed categories/roles); memory literal offset imm12 range
-    [-2048,2047] ILLEGAL outside; DLC-12 trailing-group hole fixed; DLC-13
-    precision (not C/C_imm=0, L pair-half reference roles, sentinel ignored);
-    negative SIMM raw-bit rules.
-  * R-3: .so-on-atomic rejects per spec erratum v0.4.2 (atomics aq/rl only).
-  * R-4: fmt14 = 512-O11 X2 L2 fixes nX2+L cliff; effective literal limit 4.
-  * R-5: byte_aligned is FINAL for v1.0; lane_split/bitpacked/W are rejected
-    alternatives (rule-12: not binary-compatible post-freeze).
-  * B-1/B-2/B-3/B-4/M-1..M-4 from prior amendment round remain encoded.
+Round-3 (final) resolutions encoded here:
+  * R-6/R-7: control-flow/trap placement DLC (one real CF in last nonempty
+    group; one real trap; sentinels ignored; trap+CF legal) and nonempty
+    real-op bundle DLC (all-sentinel ILLEGAL).
+  * R-8: D sentinel half excluded from fault/group counting; real halves
+    low->high compact fault indices; mixed real+sentinel slot rules.
+  * R-9: branch target SIMM signed-6 or width=0 LITREF only (32-bit PC-rel
+    signed byte offset, base current bundle start, reloc PC-rel32); width=1
+    branch LITREF ILLEGAL; memory offset LITREF width=0 only; alignment is
+    runtime fetch exception not decoder ILLEGAL.
+  * R-10: 16-format budget final; cliff shapes documented (no new formats);
+    checker contract references effective literal limit 4.
+  * R-11: no resource-class hint encoding field in v1.0.
+  * R-12: li is assembler pseudo only, never encoded; semantic opcodes 177 +
+    O sentinel 1 = 178/256, free 78 (0xB2-0xFF); spec refs v0.4.3.
+  * R-13: DLC-11 byte_aligned only; DLC-17 encoder fill is encoder contract
+    (not decoder-detectable); .so load/store includes ldx/stx; D sentinel
+    half optional canonical placement note.
+  * Round-2 R-1..R-5 and B/M amendments remain encoded.
 
 Run `python3 core/nwisa/analysis/catalog_draft.py` to validate and print JSON.
 """
@@ -83,28 +87,41 @@ CAPACITY = OrderedDict([
     ("checker_contract",
      "LogicalProvider/checker (later lane) MUST reject/report NO_FIT when a "
      "bundle exceeds max_ops_per_bundle, max_groups_per_bundle, "
-     "max_ops_per_group, max_literal_slots, max_x_syllables, "
-     "max_aux_bits_per_bundle (or max_aux_bytes_per_bundle in byte-aligned "
-     "mode), or total payload slot budget. Capacity bounds are necessary, "
-     "not sufficient: format-fit remains a catalog query (E_FORMAT_NO_FIT)."),
+     "max_ops_per_group, max_literal_slots_effective_v1=4 (v1 effective "
+     "literal limit; architectural max_literal_slots=8 is future), "
+     "max_x_syllables, max_aux_bits_per_bundle (or max_aux_bytes_per_bundle "
+     "in byte-aligned mode), or total payload slot budget. Capacity bounds "
+     "are necessary, not sufficient: format-fit remains a catalog query "
+     "(E_FORMAT_NO_FIT); the R-10 cliff shapes below have no v1.0 format and "
+     "require compiler/bundler splitting."),
     ("effective_literal_limit_note",
      "catalog max nL = 4 is the EFFECTIVE literal limit for v1.0; the "
      "architecture cap max_literal_slots=8 is reserved for future formats. "
      "Any bundle needing >4 literal words (or >4 64-bit pair slots) is "
      "E_FORMAT_NO_FIT despite satisfying architecture max_literal_slots."),
+    ("cliff_shapes_final_16_format_budget", [
+        "CLIFF-1: 13 ops + 1 literal word (needs max_ops>=13 and nL>=1; no "
+        "format) => E_FORMAT_NO_FIT; split required",
+        "CLIFF-2: aux_bytes > 4 + literal words > 2 (needs nX>=2 and nL>=3; "
+        "no format) => E_FORMAT_NO_FIT; split required",
+        "CLIFF-3: aux_bytes > 4 + ops 12-13 + >=1 literal (needs nX>=2, "
+        "max_ops>=12, nL>=1; none) => E_FORMAT_NO_FIT; split required",
+        "CLIFF-4: 12 ops + 3 literal words (needs max_ops>=12 and nL>=3; "
+        "none) => E_FORMAT_NO_FIT; split required",
+        "CLIFF-5: 11 ops + 4 literal words (needs max_ops>=11 and nL>=4; "
+        "none) => E_FORMAT_NO_FIT; split required",
+    ]),
     ("cliff_examples", [
-        "13 guarded ALU: byte_aligned 13 aux bytes=104 bit > max_aux_bytes=8 "
-        "(max_aux_bits=64); bitpacked 65>64 -> capacity reject",
-        "13 adc/sbc: 26 aux bytes=208 bit >8 bytes; also exceeds slot budget "
-        "-> capacity reject",
-        "13 O ops + 2 literal words needs O13L2 (15 slots): within capacity "
-        "bounds but no catalog entry -> E_FORMAT_NO_FIT",
-        "bundle needing >4 literal words (e.g. 3x64-bit literals=6 L slots) "
-        "exceeds effective v1.0 literal capacity 4 -> E_FORMAT_NO_FIT (arch "
-        "cap 8 is future)",
-        "5 guarded ALU + 1 literal: was nX2+L gap; FIXED by fmt14 "
-        "(512-O11 X2 L2): 5 O <=11, 5 aux bytes <=8, 1 L <=2",
-        "9 guarded ALU: 9 aux bytes > max_aux_bytes=8 -> capacity reject",
+        "CAPACITY REJECT: 13 guarded ALU => byte_aligned 13 aux bytes=104 bit "
+        "> max_aux_bytes=8 (max_aux_bits=64); DECODER/checker capacity reject",
+        "CAPACITY REJECT: 13 adc/sbc => 26 aux bytes=208 bit >8 bytes; also "
+        "exceeds slot budget",
+        "CAPACITY REJECT: 9 guarded ALU => 9 aux bytes > max_aux_bytes=8",
+        "E_FORMAT_NO_FIT (R-10 cliffs, 16 budget FINAL): CLIFF-1..CLIFF-5 "
+        "above; >4 literal words (effective v1 4, arch 8 future); 13 O ops + "
+        "2 literal words (O13L2 within capacity bounds but no catalog entry)",
+        "FIXED (R-4): 5 guarded ALU + 1 literal fits fmt14 512-O11 X2 L2 "
+        "(O6<=11, 5 aux bytes<=8, 1 L<=2)",
     ]),
 ])
 
@@ -261,7 +278,7 @@ LITERAL_RULES = OrderedDict([
 # R-1 sentinel definitions and R-2 minor SIMM raw-bit rules.
 SENTINELS = OrderedDict([
     ("o_slot", OrderedDict([
-        ("opcode", 0xB2),
+        ("opcode", 0xB1),
         ("mnemonic", "EMPTY"),
         ("semantics",
          "O-slot EMPTY sentinel decodes to ZERO operations; not counted in "
@@ -274,14 +291,22 @@ SENTINELS = OrderedDict([
         ("semantics",
          "D-half EMPTY sentinel decodes to ZERO operations with same zero-op "
          "rules; A/B/C fields and flags must all be 0; one real op + one "
-         "sentinel may share a D syllable (sentinel half not counted; group "
-         "boundary after syllable allowed because slot bears one real op)"),
+         "sentinel may share a D syllable (sentinel half excluded from "
+         "program-order/fault/group counting; group boundary after syllable "
+         "allowed because slot bears one real op; both-sentinel slot is a "
+         "zero-op slot with grp_mask bit 0)"),
+        ("canonical_placement_note_optional",
+         "encoder SHOULD place the real op in the low half and sentinel in "
+         "the high half when a D syllable has one real half; decoder accepts "
+         "either half as sentinel (zero-op semantics symmetric)"),
     ])),
     ("encoder_rule",
-     "encoder MUST fill ALL unused O slots with O sentinel 0xB2 and ALL "
+     "encoder MUST fill ALL unused O slots with O sentinel 0xB1 and ALL "
      "unused D halves (including the unused half of a single-op D syllable) "
      "with D sentinel opcode 9; sentinel slots occupy the payload slot "
-     "(padding/bit cost unchanged) and may not carry literals/aux references"),
+     "(padding/bit cost unchanged) and may not carry literals/aux references. "
+     "This fill rule is an ENCODER CONTRACT (not decoder-detectable: decoder "
+     "decodes whatever opcodes are present)"),
     ("why_not_header_op_count",
      "header op-count would need duplex-aware counting rules (D halves), "
      "consistency checks between count and per-slot sentinel pattern, and "
@@ -317,8 +342,9 @@ SIMM_ENCODING_RULES = OrderedDict([
 OPERAND_CATEGORY_RULES = OrderedDict([
     ("mem_offset",
      "memory base+imm12 offset operand byte is SIMM (if value in [-32,31]) or "
-     "LIT-ref (32-bit literal for imm12 values outside signed6 domain); it is "
-     "NEVER GPR or TEMP; base/index operands are GPR only (never TEMP/SIMM)"),
+     "LIT-ref (width=0 32-bit literal only, for imm12 values outside signed6 "
+     "domain); width=1 offset => ILLEGAL (R-9); it is NEVER GPR or TEMP; "
+     "base/index operands are GPR only (never TEMP/SIMM)"),
     ("mem_imm12_out_of_range",
      "offset outside [-2048,2047] is checker/assembly error before encoding; "
      "in-range offset outside [-32,31] uses a 32-bit literal (LIT-ref)"),
@@ -328,27 +354,24 @@ OPERAND_CATEGORY_RULES = OrderedDict([
      "ILLEGAL; opcode_table_256[opcode].o_operand_bytes / o_operand_schema "
      "give expected count/categories"),
     ("mem_base_index_gpr_only",
-     "nwisa.md v0.4.1 §16.3 excludes memory-address composition from the "
-     "general register/imm/literal source freedom and requires base/index "
-     "must be registers (访存基址/索引必须为寄存器); @n is not an "
-     "architectural register (§3.2/§14) and the parser rejects @n as an "
-     "address register; interpretation aligned with nwisa_spec/parser: "
-     "MEM base/index operand bytes allow category GPR only (never TEMP/"
-     "SIMM/LITREF/PRED/FPR). AMO/SC data rt uses KINDS_DATA=(ARCH_REG, "
-     "LOCAL_TEMP) so GPR or TEMP allowed (no imm/literal); st data rt uses "
-     "KINDS_SRC so GPR/TEMP/SIMM/LITREF allowed per §16.3; if spec later "
-     "intends @n as a base address register, spec/parser must be changed "
-     "explicitly (not assumed here)"),
+     "nwisa.md v0.4.3 §16.3 (erratum R-14) excludes memory-address "
+     "composition from general source freedom and requires base/index be "
+     "architectural GPR only (访存基址/索引必须为寄存器); parser rejects @n "
+     "as address register; MEM base/index operand bytes allow category GPR "
+     "only (never TEMP/SIMM/LITREF/PRED/FPR). AMO/SC data rt uses KINDS_DATA="
+     "(ARCH_REG,LOCAL_TEMP) so GPR or @n TEMP allowed (no imm/literal); "
+     "st data rt uses KINDS_SRC so GPR/TEMP/SIMM/LITREF allowed per §16.3 "
+     "(unrestricted source data); schema is SPEC-CONFORMANT with v0.4.3 R-14"),
     ("operand_category_schema",
      "per-opcode opA/opB/opC allowed categories are in "
      "opcode_table_256[opcode].o_operand_schema; category mismatch is "
      "format-level ILLEGAL (DLC-19); unused positions must be 0x00; "
      "FPR category is not allowed for any v1 Base/P opcode"),
     ("memory_literal_offset_range",
-     "when memory offset byte is LITREF, decoder resolves sign-extended "
-     "32-bit literal and requires value in imm12 range [-2048,2047]; outside "
-     "=> format-level ILLEGAL (DLC-20); larger offsets are expressed by "
-     "explicit add + indexed addressing (checker/assembler reject earlier)"),
+     "when memory offset byte is LITREF, width must be 0 (width=1 => ILLEGAL) "
+     "and decoder resolves sign-extended 32-bit literal requiring value in "
+     "imm12 range [-2048,2047]; outside => format-level ILLEGAL (DLC-20); "
+     "larger offsets are expressed by explicit add + indexed addressing"),
     ("operand_byte_max3_assumption",
      "all 54 nwisa_spec operations expand to <=3 O operand bytes after "
      "moving sel pq/carry cout/cin to X aux; opcode_table_256 validates "
@@ -360,23 +383,81 @@ OPERAND_CATEGORY_RULES = OrderedDict([
 ])
 
 D_DECODER_RULES = OrderedDict([
-    ("D_sentinel_opcode_9", "D opcode 9 = EMPTY half sentinel: zero ops; not "
-                            "counted in program order, fault-slot index, R6 "
-                            "dependency analysis, or group membership; A/B/C "
-                            "fields and flags must all be 0 (else ILLEGAL)"),
+    ("D_sentinel_opcode_9", "D opcode 9 = EMPTY half sentinel: zero ops; "
+                            "excluded from program order, fault-slot counting, "
+                            "R6 dependency analysis, and group membership; "
+                            "A/B/C fields and flags must all be 0 (else "
+                            "ILLEGAL); encoder contract fills unused D halves "
+                            "(not decoder-detectable); optional canonical "
+                            "placement: real op low half / sentinel high half, "
+                            "decoder symmetric"),
     ("D_opcode_10_15", "reserved D opcode 10..15 => format-level ILLEGAL"),
     ("D_A_always_gpr", "A field always GPR r0-7; no category bits"),
     ("D_B_C_form", "B/C are GPR r0-7 when *_imm=0, SIMM unsigned 0..7 when 1"),
     ("D_not_fields", "not: C field must be 0 AND flags.C_imm must be 0; "
                      "otherwise format-level ILLEGAL (valid combos 4 vs 8)"),
-    ("D_group_mask", "D slot two halves share one group; no half-slot "
-                     "grp_mask bit; canonical order low half then high half"),
-    ("D_fault_slots", "D halves count as two program-order operations and "
-                      "each has its own fault-slot index (low before high)"),
+    ("D_group_mask", "D slot two real halves share one group (no half-slot "
+                     "grp_mask bit; boundary applies after both); real halves "
+                     "canonical order low->high; sentinel half is NOT a group "
+                     "member; mixed real+sentinel slot carries one real op and "
+                     "may carry grp_mask boundary after syllable; both-sentinel "
+                     "slot = zero-op slot with grp_mask bit 0 (R-8)"),
+    ("D_fault_slots", "real D halves are ordered low->high; each real half "
+                      "has its own fault-slot index compacted among REAL "
+                      "non-sentinel ops (sentinel halves excluded from "
+                      "program-order/fault-slot counting, R-8)"),
 ])
 
-# Complete decoder-legality rule list (B-4).  Error class "F" = format-level
-# ILLEGAL (decoder MUST reject); "C" = canonical/encoder-only (decoder accepts).
+# R-9 branch offset/relocation rules; R-11 resource-class hint rule.
+BRANCH_OFFSET_RULES = OrderedDict([
+    ("direct_target_encoding",
+     "direct jmp/call target operand is SIMM signed-6 (small byte offset) or "
+     "LITREF width=0 ONLY: 32-bit signed byte offset, range +/-2GB, "
+     "PC-relative base = current bundle start"),
+    ("width1_forbidden",
+     "LITREF width=1 (64-bit) branch target => format-level ILLEGAL (DLC-23)"),
+    ("relocation",
+     "branch target relocation type is PC-rel32 per spec §7.2; the field "
+     "stored is a signed 32-bit byte offset relative to current bundle start"),
+    ("alignment",
+     "branch target 32-bit syllable alignment remains a runtime fetch-"
+     "alignment exception (§16.1-3); NOT decoder ILLEGAL"),
+    ("memory_offset_parity",
+     "memory offset LITREF must also be width=0 (width=1 => ILLEGAL) and "
+     "value in imm12 [-2048,2047] (DLC-20)"),
+])
+
+RESOURCE_CLASS_HINT = OrderedDict([
+    ("encoded_in_v1_binary", False),
+    ("rule",
+     "v1.0 encoding carries NO resource-class hint field; {rc=N} is a "
+     "logical-layer annotation consumed by checker/allocation analysis and is "
+     "never encoded into binary; encoder discards it; decoder has no field; "
+     "hint acceptance is assembler-frontend behavior, not an encoding feature "
+     "(no parser asymmetry)"),
+])
+
+CONTROL_FLOW_TRAP_RULES = OrderedDict([
+    ("max_real_cf_per_bundle", 1),
+    ("cf_must_be_in_last_nonempty_group", True),
+    ("last_nonempty_group",
+     "group containing last_op_slot (highest real non-sentinel op slot); "
+     "group membership from grp_mask between real op slots; trailing "
+     "sentinel/X/L slots carry no ops and create no later group"),
+    ("max_real_trap_per_bundle", 1),
+    ("trap_mnemonics", ["syscall", "ebreak"]),
+    ("cf_mnemonics", ["jmp", "call", "ret"]),
+    ("sentinels_ignored_for_count", True),
+    ("trap_plus_cf_coexistence_legal", True),
+    ("empty_bundle_forbidden", True),
+    ("empty_bundle_rule",
+     "bundle must contain >=1 real non-sentinel op; all-sentinel bundle is "
+     "format-level ILLEGAL; last_op_slot defined only for nonempty real set"),
+    ("dlc_refs", ["DLC-21", "DLC-22"]),
+])
+
+# Complete decoder-legality rule list (B-4/R-2..R-9/R-13).  Error class "F" =
+# format-level ILLEGAL (decoder MUST reject); "C" = canonical/encoder-only.
 DECODER_LEGALITY_RULES = [
     {"id": "DLC-01", "class": "F",
      "rule": "fmt field >= number of allocated catalog formats (16) or "
@@ -408,15 +489,15 @@ DECODER_LEGALITY_RULES = [
     {"id": "DLC-10", "class": "F",
      "rule": "illegal modifier combos: atomic opcode with modifier record "
              "be=1 OR ord=3(.so) => ILLEGAL; atomics allow ord in {none, aq, "
-             "rl} only; load/store allow all 8 be x ord combos"},
+             "rl} only; load/store (incl. indexed ldx/stx per nwisa_spec) "
+             "allow all 8 be x ord combos"},
     {"id": "DLC-11", "class": "F",
-     "rule": "X demand overflow: byte_aligned sum aux_bytes > 4*nX; "
-             "lane_split nPred>4*nX or nMod>4*nX; legacy bitpacked sum bits > "
-             "32*nX => ILLEGAL"},
+     "rule": "X demand overflow (v1 decoder is byte_aligned only): "
+             "sum aux_bytes > 4*nX => format-level ILLEGAL"},
     {"id": "DLC-12", "class": "F",
      "rule": "grp_mask: let last_op_slot = highest payload slot index holding "
              ">=1 real (non-sentinel) op. bit j must be 0 when slot j is X/L, "
-             "when slot j has zero real ops (sentinel O or both-halves-sentinel "
+             "when slot j has zero real ops (O sentinel or both-halves-sentinel "
              "D), when j == last_op_slot (R-2 trailing-group hole: no "
              "boundary after final operation-bearing slot), or when j >= "
              "payload_slots; bit j may be 1 only at an O/D slot containing "
@@ -442,23 +523,27 @@ DECODER_LEGALITY_RULES = [
              "nX<=2, nL<=8, nL effective 4) verified by catalog validation; "
              "decoder uses format table only"},
     {"id": "DLC-16", "class": "F",
-     "rule": ".so-on-atomic resolution (spec erratum v0.4.2): nwisa.md "
-             "v0.4.2 §16.4 memory row restricts .so to load/store and gives "
-             "atomics .aq/.rl only; matches nwisa_spec atomics modifiers=(aq, "
-             "rl); rejecting .so on atomics (and .be on atomics) is "
-             "authoritative"},
+     "rule": ".so-on-atomic resolution (spec erratum v0.4.2 carried in "
+             "v0.4.3): nwisa.md §16.4 memory row restricts .so to plain "
+             "load/store INCLUDING indexed ldx/stx (nwisa_spec allows all four "
+             "modifiers on ld/st/ldx/stx), while atomics get .aq/.rl only "
+             "(modifiers=(aq,rl); .be excluded); rejecting atomic .so and .be "
+             "is authoritative"},
     {"id": "DLC-17", "class": "F",
-     "rule": "O-slot EMPTY sentinel opcode 0xB2 and D-half EMPTY sentinel D "
+     "rule": "O-slot EMPTY sentinel opcode 0xB1 and D-half EMPTY sentinel D "
              "opcode 9 decode to ZERO operations: not counted in program "
              "order, fault-slot index, R6 dependency analysis, or group "
              "membership. Sentinel fields must be 0 (O opA/B/C=0x00; D "
              "A/B/C=0 and flags=0). grp_mask bit on a zero-op/sentinel slot "
              "must be 0 (DLC-12). Sentinel slots may not carry literal or aux "
-             "references. Encoder MUST fill all unused O slots / unused D "
-             "halves with sentinels; otherwise ILLEGAL"},
+             "references. ENCODER CONTRACT: encoder MUST fill all unused O "
+             "slots / unused D halves with sentinels; this fill obligation is "
+             "not decoder-detectable (decoder decodes whatever opcodes are "
+             "present) and is not itself a decoder ILLEGAL condition beyond "
+             "the rules above"},
     {"id": "DLC-18", "class": "F",
-     "rule": "reserved/not-yet-allocated O opcodes 0xB3..0xFF are format-level "
-             "ILLEGAL in v1.0 (77 codes reserved for future V/M/A; future "
+     "rule": "reserved/not-yet-allocated O opcodes 0xB2..0xFF are format-level "
+             "ILLEGAL in v1.0 (78 codes reserved for future V/M/A; future "
              "versions may allocate only with an architecture version bump; "
              "v1.0 decoder rejects)"},
     {"id": "DLC-19", "class": "F",
@@ -470,10 +555,39 @@ DECODER_LEGALITY_RULES = [
              "only (never GPR/TEMP); AMO/SC data rt allows GPR/TEMP; st data "
              "rt allows GPR/TEMP/SIMM/LITREF; unused positions must be 0x00"},
     {"id": "DLC-20", "class": "F",
-     "rule": "memory offset literal range: if offset byte is LITREF, resolved "
-             "sign-extended 32-bit literal value must lie in imm12 range "
-             "[-2048,2047]; outside => ILLEGAL (larger offsets use explicit "
-             "add + indexed addressing); SIMM signed -32..31 always in range"},
+     "rule": "memory offset: if offset byte is LITREF, width must be 0 "
+             "(width=1 64-bit offset => ILLEGAL) and resolved sign-extended "
+             "32-bit literal value must lie in imm12 range [-2048,2047], "
+             "otherwise ILLEGAL (larger offsets use explicit add + indexed "
+             "addressing); SIMM signed -32..31 always in range"},
+    {"id": "DLC-21", "class": "F",
+     "rule": "control-flow/trap placement (nwisa.md v0.4.3 §16.1-1 + "
+             "§13.7(iii) + §13.8(a)): counting ignores sentinel zero-op "
+             "slots/fields. At most one REAL non-sentinel control-flow op "
+             "(jmp/call/ret) per bundle; it must belong to the last nonempty "
+             "group. Group membership derived from grp_mask boundaries between "
+             "real op-bearing slots; last nonempty group is the group "
+             "containing last_op_slot (highest real op slot); trailing "
+             "sentinel slots/X/L carry no operations and create no later "
+             "group. At most one REAL trap-class op (syscall/ebreak) per "
+             "bundle; sentinels ignored. Violations => format-level ILLEGAL. "
+             "Trap + CF coexistence in the same bundle is LEGAL (subject to "
+             "separate one-CF and one-trap limits)"},
+    {"id": "DLC-22", "class": "F",
+     "rule": "empty-bundle rule: bundle must contain >=1 real non-sentinel "
+             "operation; an all-sentinel bundle => format-level ILLEGAL "
+             "(mirrors parser rejecting empty .bundle); last_op_slot is "
+             "defined only for a nonempty real-op set (all DLC rules that use "
+             "last_op_slot apply only to nonempty bundles)"},
+    {"id": "DLC-23", "class": "F",
+     "rule": "branch-offset width freeze (v1.0): direct jmp/call target "
+             "encoding is SIMM signed-6 (small byte offset) or LITREF "
+             "width=0 ONLY (32-bit signed byte offset, range +/-2GB, "
+             "PC-relative base = current bundle start; relocation PC-rel32 per "
+             "spec §7.2). LITREF width=1 (64-bit branch target) => "
+             "format-level ILLEGAL. Indirect jmp register/TEMP target has no "
+             "literal width rule. Branch target alignment remains runtime "
+             "fetch-alignment exception (§16.1-3), NOT decoder ILLEGAL"},
 ]
 
 
@@ -556,7 +670,7 @@ def _opcode_table():
                 "aux_bits_bytealigned": 0,
                 "o_operand_bytes": 0,
                 "o_operand_schema": [None, None, None],
-                "note": "reserved free O opcode 0xB3-0xFF: format-level "
+                "note": "reserved free O opcode 0xB2-0xFF: format-level "
                         "ILLEGAL in v1.0 (DLC-18); reserved for future V/M/A "
                         "extensions (version-gated reallocation)",
             })
@@ -681,8 +795,8 @@ def validate_catalog(specs=None, capacity=None):
         errs.append("max_literal_slots > LIT-ref 3-bit index capacity 8")
     if cap["max_literal_slots_effective_v1"] > cap["max_literal_slots"]:
         errs.append("effective v1 literal limit > architecture max_literal_slots")
-    if SENTINELS["o_slot"]["opcode"] != 0xB2:
-        errs.append("O sentinel opcode must be 0xB2")
+    if SENTINELS["o_slot"]["opcode"] != 0xB1:
+        errs.append("O sentinel opcode must be 0xB1")
     if SENTINELS["d_half"]["opcode"] != D_SENTINEL_OPCODE:
         errs.append("D sentinel opcode mismatch")
     if D_SENTINEL_OPCODE in D_OPCODE_TABLE:
@@ -765,17 +879,35 @@ def validate_catalog(specs=None, capacity=None):
         if max_nl != cap["max_literal_slots_effective_v1"]:
             errs.append("effective_literal_slots_v1=%d != catalog max nL=%d"
                         % (cap["max_literal_slots_effective_v1"], max_nl))
+        # R-10 cliff shapes must NOT have a catalog format under final 16 budget
+        if any(f["max_ops"] >= 13 and f["nL"] >= 1 for f in formats):
+            errs.append("cliff invariant broken: format with max_ops>=13 and nL>=1")
+        if any(f["nX"] >= 2 and f["nL"] >= 3 for f in formats):
+            errs.append("cliff invariant broken: format with nX>=2 and nL>=3")
+        if any(f["nX"] >= 2 and f["max_ops"] >= 12 and f["nL"] >= 1
+               for f in formats):
+            errs.append("cliff invariant broken: nX>=2, max_ops>=12, nL>=1")
+        if any(f["max_ops"] >= 12 and f["nL"] >= 3 for f in formats):
+            errs.append("cliff invariant broken: max_ops>=12 and nL>=3")
+        if any(f["max_ops"] >= 11 and f["nL"] >= 4 for f in formats):
+            errs.append("cliff invariant broken: max_ops>=11 and nL>=4")
     # R-1/R-2: 256-opcode table & sentinel consistency, operand-category schema.
     optable = _opcode_table()
     if len(optable) != 256:
         errs.append("opcode table length !=256")
         return errs
     sent = [e for e in optable if e["range"] == "sentinel_o"]
-    if len(sent) != 1 or sent[0]["opcode"] != 0xB2 or not sent[0]["sentinel"]:
-        errs.append("opcode table missing single O sentinel at 0xB2")
+    if len(sent) != 1 or sent[0]["opcode"] != 0xB1 or not sent[0]["sentinel"]:
+        errs.append("opcode table missing single O sentinel at 0xB1")
     free = [e for e in optable if e["range"] == "free_reserved"]
-    if len(free) != 77 or min(e["opcode"] for e in free) != 0xB3:
-        errs.append("free reserved O opcode count/range != 77 / 0xB3-0xFF")
+    if len(free) != 78 or min(e["opcode"] for e in free) != 0xB2:
+        errs.append("free reserved O opcode count/range != 78 / 0xB2-0xFF")
+    ranges = [e["range"] for e in optable]
+    if (ranges.count("base") != 113 or ranges.count("guard_variant") != 20 or
+            ranges.count("modifier_variant") != 44 or
+            ranges.count("sentinel_o") != 1 or
+            ranges.count("free_reserved") != 78):
+        errs.append("opcode table range partition != 113+20+44+1+78=256")
     for e in optable:
         sch = e.get("o_operand_schema")
         if not isinstance(sch, list) or len(sch) != 3:
@@ -799,12 +931,42 @@ def validate_catalog(specs=None, capacity=None):
                                 % e["opcode"])
         if e["range"] == "sentinel_o":
             if e["aux_bytes"] or e["o_operand_bytes"] or e["o_operand_schema"] != [None, None, None]:
-                errs.append("sentinel opcode 0xB2 must have zero aux/operand bytes")
+                errs.append("sentinel opcode 0xB1 must have zero aux/operand bytes")
     # Every format's unused O/D slots are encodable by sentinels (existence).
     if any(f["nO"] > 0 for f in formats) and not sent:
         errs.append("formats have O slots but no O sentinel")
     if any(f["nD"] > 0 for f in formats) and D_SENTINEL_OPCODE not in (9,):
         errs.append("formats have D slots but no D sentinel")
+    # R-6..R-9/R-11/R-12/R-13 DLC consistency checks
+    ids = [r["id"] for r in DECODER_LEGALITY_RULES]
+    if ids != ["DLC-%02d" % i for i in range(1, len(ids) + 1)]:
+        errs.append("DLC ids are not contiguous DLC-01..%02d" % len(ids))
+    by_id = {r["id"]: r["rule"] for r in DECODER_LEGALITY_RULES}
+    if "lane_split" in by_id["DLC-11"] or "bitpacked" in by_id["DLC-11"] \
+            or "legacy" in by_id["DLC-11"]:
+        errs.append("DLC-11 must reference byte_aligned only (R-13)")
+    if "0xB1" not in by_id["DLC-17"] or "encoder contract" not in \
+            by_id["DLC-17"].lower():
+        errs.append("DLC-17 must state sentinel 0xB1 and encoder contract")
+    if "ldx/stx" not in by_id["DLC-16"] or "v0.4.3" not in by_id["DLC-16"]:
+        errs.append("DLC-16 must mention ldx/stx and v0.4.3 erratum")
+    if "control-flow" not in by_id["DLC-21"] or "trap" not in by_id["DLC-21"]:
+        errs.append("DLC-21 CF/trap placement missing")
+    if "all-sentinel" not in by_id["DLC-22"] or "empty-bundle" not in by_id["DLC-22"]:
+        errs.append("DLC-22 empty-bundle rule missing")
+    if "width=0" not in by_id["DLC-23"] or "width=1" not in by_id["DLC-23"]:
+        errs.append("DLC-23 branch offset width freeze missing")
+    if any(e["mnemonic"] == "li" for e in optable):
+        errs.append("R-12: li must not have an allocated opcode")
+    if RESOURCE_CLASS_HINT["encoded_in_v1_binary"] is not False:
+        errs.append("R-11: resource-class hint must not be encoded")
+    if any("CLIFF-%d" % i not in " ".join(
+            CAPACITY.get("cliff_shapes_final_16_format_budget", []))
+           for i in range(1, 6)):
+        errs.append("R-10: cliff shapes CLIFF-1..5 not fully documented")
+    if "max_literal_slots_effective_v1=4" not in \
+            CAPACITY["checker_contract"]:
+        errs.append("R-10: checker_contract must reference effective literal 4")
     return errs
 
 
@@ -820,7 +982,7 @@ def catalog_to_dict():
     optable = _opcode_table()
     return OrderedDict([
         ("status", "DESIGN PROPOSAL - amendment round - not a freeze"),
-        ("spec_version_imported", "nwisa-v0.4.1-semantic-freeze"),
+        ("spec_version_imported", "nwisa-v0.4.3-semantic-freeze"),
         ("header", dict(HEADER_LAYOUT)),
         ("capacity", dict(CAPACITY)),
         ("formats", formats),
@@ -854,6 +1016,9 @@ def catalog_to_dict():
         ("sentinels", dict(SENTINELS)),
         ("simm_encoding_rules", dict(SIMM_ENCODING_RULES)),
         ("operand_category_rules", dict(OPERAND_CATEGORY_RULES)),
+        ("branch_offset_rules", dict(BRANCH_OFFSET_RULES)),
+        ("resource_class_hint", dict(RESOURCE_CLASS_HINT)),
+        ("control_flow_trap_rules", dict(CONTROL_FLOW_TRAP_RULES)),
         ("d_decoder_rules", dict(D_DECODER_RULES)),
         ("decoder_legality_rules", DECODER_LEGALITY_RULES),
         ("opcode_table_256", optable),

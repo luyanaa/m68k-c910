@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Exact NWISA v1.0 opcode-point budget derived from nwisa_spec.py (read-only).
 
-Gate (e) of doc/arch/nwisa.md v0.4.1 sec 8 Q1 requires the opcode budget be
-recounted from the real 54-operation machine-readable table, not from the
-stale V0-E2 enumeration.  This script emits:
+Gate (e) of doc/arch/nwisa.md v0.4.3 (R-12: li is an assembler pseudo-op
+only, never encoded) requires the opcode budget to be recounted from the real
+machine-readable operation table, not from the stale V0-E2 enumeration.  This script emits:
 
   * exact base opcode points per operation/family (size/cond-expanded),
   * pseudo operations that consume no opcode (neg/mov -> sub/or),
@@ -38,23 +38,28 @@ for _p in (_CORE, _SPEC_DIR):
 import nwisa_spec as SPEC  # noqa: E402
 
 
+def is_pseudo(entry):
+    """Assembler pseudo / no-opcode entries.
+
+    R-12: `li` is an assembler pseudo-op ONLY (li = or.d rd, r0, lit) and
+    never encoded (spec §16.4 has no li row by design).  nop stays a real
+    allocated operation.  neg/mov already carry entry['pseudo'].
+    """
+    return bool(entry["pseudo"]) or entry["mnemonic"] == "li"
+
+
 def opcode_points(entry):
     """Distinct 8-bit opcode values needed for one table entry.
 
     Size variants are encoded in the opcode (T4/V0-E2 convention; frozen
     direction).  cmp additionally expands over its 10 condition codes.
-    Pseudo entries listed with entry['pseudo'] are assembler-lowered and
-    consume zero opcode points.
+    Pseudo entries are assembler-lowered and consume zero opcode points.
     """
-    if entry["pseudo"]:
+    if is_pseudo(entry):
         return 0
     n_size = len(entry["sizes"]) if entry["sizes"] else 1
     n_cond = len(entry["conds"]) if entry["conds"] else 1
     return n_size * n_cond
-
-
-def is_pseudo(entry):
-    return bool(entry["pseudo"])
 
 
 def modifier_combinations(entry):
@@ -73,7 +78,7 @@ def modifier_combinations(entry):
 
 def _points_for_entry(entry):
     """Yield (size, cond) for each opcode point of one entry."""
-    if entry["pseudo"]:
+    if is_pseudo(entry):
         return
     sizes = list(entry["sizes"]) if entry["sizes"] else [None]
     conds = list(entry["conds"]) if entry["conds"] else [None]
@@ -101,7 +106,7 @@ def allocate_opcodes():
             })
             code += 1
     for e in SPEC.OPS:
-        if not (e["guard_allowed"] and not e["pseudo"]):
+        if not (e["guard_allowed"] and not is_pseudo(e)):
             continue
         for size, cond in _points_for_entry(e):
             entries.append({
@@ -113,7 +118,7 @@ def allocate_opcodes():
             })
             code += 1
     for e in SPEC.OPS:
-        if not (e["modifiers"] and not e["pseudo"]):
+        if not (e["modifiers"] and not is_pseudo(e)):
             continue
         for size, cond in _points_for_entry(e):
             entries.append({
@@ -124,8 +129,9 @@ def allocate_opcodes():
                 "family": e["op_class"],
             })
             code += 1
-    # R-1: reserved O-slot EMPTY sentinel at 0xB2 (first free code).
-    assert code == 0xB2, "expected sentinel at 0xB2, got 0x%02X" % code
+    # R-1/R-12: reserved O-slot EMPTY sentinel at first free code 0xB1
+    # (semantic opcodes 177 after removing li; pre-freeze renumbering free).
+    assert code == 0xB1, "expected sentinel at 0xB1, got 0x%02X" % code
     entries.append({
         "opcode": code,
         "range": "sentinel_o",
@@ -145,8 +151,9 @@ def compute():
         pts = opcode_points(e)
         mn = e["mnemonic"]
         if is_pseudo(e):
-            pseudo_ops.append({"mnemonic": mn, "lowers_to": e["semantics"],
-                               "reason": e["pseudo"]})
+            lowers = "or" if mn == "li" else e["semantics"]
+            pseudo_ops.append({"mnemonic": mn, "lowers_to": lowers,
+                               "reason": e["pseudo"] or "spec_pseudo_only"})
         row = {
             "mnemonic": mn,
             "op_class": e["op_class"],
@@ -173,7 +180,7 @@ def compute():
     # opcode-borne.  (li's IMM is its only source, not a reg/imm choice.)
     imm_dup_entries = []
     for e in SPEC.OPS:
-        if e["pseudo"]:
+        if is_pseudo(e):
             continue
         has_src_reg_and_imm = False
         for opnd in e["operands"]:
@@ -190,16 +197,16 @@ def compute():
     # base opcode point to signal that a guard predicate field is consumed from
     # the auxiliary syllable.  Pseudo entries inherit their expansion's guard.
     guard_variant_points = sum(opcode_points(e) for e in SPEC.OPS
-                               if e["guard_allowed"] and not e["pseudo"])
+                               if e["guard_allowed"] and not is_pseudo(e))
     guard_variant_detail = [
         {"mnemonic": e["mnemonic"], "points": opcode_points(e)}
-        for e in SPEC.OPS if e["guard_allowed"] and not e["pseudo"]
+        for e in SPEC.OPS if e["guard_allowed"] and not is_pseudo(e)
     ]
 
     # Modifier-presence opcode variants (redesign): one extra opcode per
     # base point for operations carrying modifiers, signalling one 3-bit
     # modifier field in the auxiliary syllable.
-    mod_entries = [e for e in SPEC.OPS if e["modifiers"] and not e["pseudo"]]
+    mod_entries = [e for e in SPEC.OPS if e["modifiers"] and not is_pseudo(e)]
     mod_presence_points = sum(opcode_points(e) for e in mod_entries)
     mod_presence_detail = [
         {"mnemonic": e["mnemonic"], "sizes": list(e["sizes"]),
@@ -216,7 +223,7 @@ def compute():
     # D-syllable 4-bit opcode table: guardable non-pseudo ALU/shift functions.
     d_functions = []
     for e in SPEC.OPS:
-        if e["pseudo"]:
+        if is_pseudo(e):
             continue
         if e["guard_allowed"] and e["op_class"] in ("INT_ALU", "INT_SHIFT") \
                 and not e["is_cf"]:
@@ -234,13 +241,13 @@ def compute():
 
     alloc_entries, alloc_used = allocate_opcodes()
     semantic_total = base_total + guard_variant_points + mod_presence_points
-    assert semantic_total == 178
-    assert alloc_used == semantic_total + 1   # + O sentinel 0xB2
+    assert semantic_total == 177
+    assert alloc_used == semantic_total + 1   # + O sentinel 0xB1
     out = {
         "allocation_entries": alloc_entries,
         "allocation_used": alloc_used,
         "semantic_opcode_points": semantic_total,
-        "sentinel_o_opcode": 0xB2,
+        "sentinel_o_opcode": 0xB1,
         "sentinel_used": 1,
         "free_opcode_range": [alloc_used, 255] if alloc_used <= 255 else None,
         "free_opcode_count": (256 - alloc_used) if alloc_used <= 256 else 0,
@@ -329,11 +336,11 @@ def render_text(out):
                  % out["modifier_presence_variants"]["points"])
     lines.append("  = redesign semantic total                   %4d / 256"
                  % out["redesign_total"])
-    lines.append("  + O-slot EMPTY sentinel (0xB2, R-1)         %4d"
+    lines.append("  + O-slot EMPTY sentinel (0xB1, R-1/R-12)    %4d"
                  % out["sentinel_used"])
     lines.append("  = allocated incl. sentinel                  %4d / 256"
                  % out["allocation_used"])
-    lines.append("  free reserved (0xB3..0xFF)                  %4d"
+    lines.append("  free reserved (0xB2..0xFF)                  %4d"
                  % out["free_opcode_count"])
     cf = out["modifier_full_opcode_variants_counterfactual"]
     lines.append("  counterfactual full modifier combos as opcodes:"
@@ -344,7 +351,7 @@ def render_text(out):
         lines.append("  allocation %-16s codes 0x%02X..0x%02X (%d)"
                      % (rng, es[0]["opcode"], es[-1]["opcode"], len(es)))
     lines.append("  free opcode range: 0x%02X..0xFF (%d codes; reserved for "
-                 "future V/M/A, 0xB3-0xFF ILLEGAL in v1.0)"
+                 "future V/M/A, 0xB2-0xFF ILLEGAL in v1.0)"
                  % (out["free_opcode_range"][0], out["free_opcode_count"]))
     d = out["d_table"]
     lines.append("")

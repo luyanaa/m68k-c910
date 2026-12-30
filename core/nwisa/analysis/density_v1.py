@@ -18,6 +18,9 @@ Amendment round:
     explicitly (unused O/D slots filled with EMPTY; padding bits unchanged).
   * B-2: density tables are re-run with the amended short-X catalog in
     catalog_draft.py; tail workloads are measured by tail_density.py.
+  * R-12: li is an assembler pseudo only (never encoded); this density model
+    never counted a distinct li opcode (proto mixes use MOV/OTHER/ALU ops),
+    so removing li from the opcode allocation does NOT change density.
   * M-2: no arbitrary catalog-vs-aux decomposition; total cost vs the
     under-modeled T4 baseline is stated explicitly.
 
@@ -314,6 +317,7 @@ class PackResult:
     x_slots_used: int = 0
     sentinel_o: int = 0
     sentinel_d_halves: int = 0
+    bundle_requirements: list = field(default_factory=list)
     fmt_hist: Counter = field(default_factory=Counter)
 
     @property
@@ -400,6 +404,8 @@ def pack_v1(formats, ops, temp_limit=16, d_mode="optimistic",
         lit_w = _lit_words(ldict)
         prefix = ops[start:start + m]
         used_slots = o_used + d_used + xw + lit_w
+        res.bundle_requirements.append(
+            (m, sum(op.aux_bytes for op in prefix), lit_w))
         res.total_bits += f["bundle_bits"]
         res.bundles += 1
         res.ops += m

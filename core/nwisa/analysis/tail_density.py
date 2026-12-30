@@ -58,7 +58,8 @@ def segment_ops(ops, seed):
 def _mk_formats(tuples):
     specs = [(i, a, b, c, d, "") for i, (a, b, c, d) in enumerate(tuples)]
     errs = [e for e in CAT.validate_catalog(specs)
-            if not e.startswith("coverage:")]
+            if not (e.startswith("coverage:") or
+                    e.startswith("cliff invariant broken:"))]
     if errs:
         raise RuntimeError("invalid test catalog: %s" % errs)
     return CAT.make_formats(specs)
