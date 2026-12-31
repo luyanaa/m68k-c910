@@ -38,7 +38,12 @@ module ct_nwisa_uop_map (
   output reg [64*202-1:0]   uops_flat,
   output reg [6:0]          n_pieces,
   output reg [5:0]          n_scratch,
-  output reg                n_gt64
+  output reg                n_gt64,
+  // Pass 3 additive meta tap (contract 4.2): legal non-fetch-exc bundle
+  // contains a real COR op (form==0) whose opcode maps to syscall/ebreak
+  // (single source: map_desc K_SYSCALL/K_EBREAK); forced 0 for illegal /
+  // fetch_exc bundles.
+  output reg                trap_present
 );
 
 // @@BEGIN_GEN_DESC@@
@@ -564,6 +569,7 @@ always @* begin
   n_pieces   = 7'd0;
   n_scratch  = 6'd0;
   n_gt64     = 1'b0;
+  trap_present = 1'b0;
   for (j = 0; j < 64; j = j + 1)
     uops_flat[j*202 +: 202] = 202'd0;
   p          = 0;
@@ -1113,6 +1119,7 @@ always @* begin
       cf_set ? cf_val : (trap_seen ? CF_TRAP : CF_SEQ);
   end
   macro_t = macro_r;
+  trap_present = trap_seen & (~illegal) & (~fetch_exc_vld);
 end
 
 endmodule

@@ -65,6 +65,19 @@ module ct_nwisa_uop_emit #(
   output [4*49-1:0]         pkt_macro_t,
   output [4*4-1:0]          pkt_macro_ref,
 
+  // ---- Pass 3 additive macro meta write tap (contract 4.2) ----
+  // Valid the cycle the DBQ head is consumed into expansion (load_cond):
+  // meta_wr_en == load_cond (already qualified by meta_alloc_gnt), valid on
+  // the same rising edge MMT[meta_wr_ref] is written, before the first uop
+  // of this macro can be emitted on the egress packet (next cycle).
+  output                    meta_wr_en,
+  output [7:0]              meta_wr_ref,
+  output [PC_W-1:0]         meta_bundle_pc,
+  output [6:0]              meta_bundle_len,
+  output [5:0]              meta_fmt,
+  output [3:0]              meta_cf_kind,
+  output                    meta_trap_present,
+
   // ---- observability / assertion counters (C13, no DCE) ----
   output reg [3:0]          mon_dbq_records,
   output reg [6:0]          mon_dbq_ops,
@@ -144,6 +157,7 @@ wire [64*202-1:0] m_uops_flat;
 wire [6:0]        m_n_pieces;
 wire [5:0]        m_n_scratch;
 wire              m_n_gt64;
+wire              m_trap_present;
 
 ct_nwisa_uop_map u_map (
   .len_bytes      (head_len),
@@ -158,10 +172,11 @@ ct_nwisa_uop_map u_map (
   .uops_flat      (m_uops_flat),
   .n_pieces       (m_n_pieces),
   .n_scratch      (m_n_scratch),
-  .n_gt64         (m_n_gt64)
+  .n_gt64         (m_n_gt64),
+  .trap_present   (m_trap_present)
 );
 
-wire _unused_map = &{m_n_scratch, head_pc, head_fmt, head_dlc_rule};
+wire _unused_map = &{m_n_scratch, head_dlc_rule};
 
 // ---- expansion window ----------------------------------------------------
 reg              exp_valid;
@@ -275,6 +290,15 @@ always @* begin
     end
   end
 end
+
+// ---- Pass 3 macro meta write tap (contract 4.2) ----
+assign meta_wr_en       = load_cond;
+assign meta_wr_ref      = meta_alloc_ref;
+assign meta_bundle_pc   = head_pc;
+assign meta_bundle_len  = head_len;
+assign meta_fmt         = head_fmt;
+assign meta_cf_kind     = m_macro_t[`UISA_MACRO_CONTROL_FLOW_KIND];
+assign meta_trap_present= m_trap_present;
 
 assign pkt_valid    = out_valid & (~flush);
 assign pkt_slot_vld = out_slot_vld;
