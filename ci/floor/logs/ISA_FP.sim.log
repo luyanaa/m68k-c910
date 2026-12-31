@@ -1,3 +1,23 @@
+[probe] time=4096
+[probe] time=8192
+[probe] time=12288
+[probe] time=16384
+[probe] time=20480
+[probe] time=24576
+[probe] time=28672
+[probe] time=32768
+[probe] time=36864
+[probe] time=40960
+[probe] time=45056
+[probe] time=49152
+[probe] time=53248
+[probe] time=57344
+[probe] time=61440
+[probe] time=65536
+[probe] time=69632
+[probe] time=73728
+[probe] time=77824
+[probe] time=81920
 	********* Init Program *********
 	********* Wipe memory to 0 *********
 	********* Read program *********

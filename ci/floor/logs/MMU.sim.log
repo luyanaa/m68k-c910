@@ -1,3 +1,5 @@
+[probe] time=4096
+[probe] time=8192
 	********* Init Program *********
 	********* Wipe memory to 0 *********
 	********* Read program *********

@@ -254,6 +254,13 @@ case_info() {
     p2c_tlb_busy)        echo "$SMART/tests/cases/p2c_tlb_busy|p2c_tlb_busy|plain" ;;
     # Pass 2d directed VIQ FP transport stress case.
     p2d_viq_fp_stress)   echo "$SMART/tests/cases/p2d_viq_fp_stress|p2d_viq_fp_stress|plain" ;;
+    p2d_fp_matrix)       echo "$SMART/tests/cases/p2d_fp_matrix|p2d_fp_matrix|plain" ;;
+    p2d_fp_convert)      echo "$SMART/tests/cases/p2d_fp_convert|p2d_fp_convert|plain" ;;
+    p2d_fp_fma_chain)    echo "$SMART/tests/cases/p2d_fp_fma_chain|p2d_fp_fma_chain|plain" ;;
+    p2d_viq_fill)        echo "$SMART/tests/cases/p2d_viq_fill|p2d_viq_fill|plain" ;;
+    p2d_viq_dlb)         echo "$SMART/tests/cases/p2d_viq_dlb|p2d_viq_dlb|plain" ;;
+    p2d_vdiv_busy)       echo "$SMART/tests/cases/p2d_vdiv_busy|p2d_vdiv_busy|plain" ;;
+    p2d_q9_corner)       echo "$SMART/tests/cases/p2d_q9_corner|p2d_q9_corner|plain" ;;
     hello_world)         echo "$SMART/tests/cases/hello_world|hello_world|hw" ;;
     ISA_IMAC)            echo "$SMART/tests/cases/ISA/ISA_IMAC|ct_imac_smoke|plain" ;;
     csr)                 echo "$SMART/tests/cases/csr|ct_csr_operate|plain" ;;
