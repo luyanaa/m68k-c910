@@ -443,6 +443,10 @@ ALL_VENDOR_FILES = [
 # Pass 2b AIQ0/AIQ1 + Pass 2c LSIQ).  `--check`/`--emit` queue=all uses this
 # final post-P2C application state.
 ALL_GENERATED_FILES = ALL_VENDOR_FILES + [
+    "ct_idu_id_dp.v",
+    "ct_idu_ir_dp.v",
+    "ct_idu_is_biq.v",
+    "ct_idu_is_biq_entry.v",
     "ct_idu_is_lsiq.v",
     "ct_idu_is_lsiq_entry.v",
     "ct_idu_is_viq0.v",
@@ -6143,6 +6147,708 @@ def build_sites(sp: QueueSpec, markers: bool) -> dict[str, list[Site]]:
     return by_role
 
 
+
+# ---------------------------------------------------------------------------
+# Pass 3 P3-C NWISA additive site family (contract 10.2 / 12.1)
+# ---------------------------------------------------------------------------
+# Every block is wrapped in `ifdef NWISA_FRONTEND (markers ON), is appended
+# AFTER the legacy P2A/P2B/P2C/P2D sites so anchors are matched against the
+# pristine vendor lines (or lines reproduced verbatim from pristine text by
+# the legacy replacement blocks, never against generated UISA_P2* lines).
+# Default build (no NWISA_FRONTEND) expands token-identically to baseline.
+
+NWISA_GUARD = "NWISA_FRONTEND"
+
+
+def wrap_nwisa(body: Sequence[str], markers: bool, site_name: str) -> list[str]:
+    return wrap_ifdef(body, markers, site_name, guard=NWISA_GUARD)
+
+
+def _nw_conn(port: str, sig: str, comma: bool = True, pw: int = 40,
+             sw: int = 39) -> str:
+    return f"  .{port:<{pw}}({sig:<{sw}})" + ("," if comma else "")
+
+
+# ---- ct_idu_id_dp.v -------------------------------------------------------
+
+def _nwisa_id_dp_sites(markers: bool = True) -> list[Site]:
+    s: list[Site] = []
+    s.append(Site(
+        "nwisa.id_dp.port_list", "id_dp",
+        ["  split_long_ctrl_inst_vld", ");"], "replace", [],
+        replace_with=["  split_long_ctrl_inst_vld"]
+        + wrap_nwisa(["  , nwisa_sb_id_in", "  , nwisa_sb_id_out"],
+                     markers, "nwisa.id_dp.port_list") + [");"]))
+    s.append(Site(
+        "nwisa.id_dp.inputs", "id_dp",
+        ["input   [72 :0]  ifu_idu_ib_inst2_data;"], "after",
+        wrap_nwisa(["input   [103:0]  nwisa_sb_id_in;"],
+                   markers, "nwisa.id_dp.inputs")))
+    s.append(Site(
+        "nwisa.id_dp.outputs", "id_dp",
+        ["output  [177:0]  dp_id_pipedown_inst3_data;"], "after",
+        wrap_nwisa(["output  [103:0]  nwisa_sb_id_out;"],
+                   markers, "nwisa.id_dp.outputs")))
+    s.append(Site(
+        "nwisa.id_dp.regs", "id_dp",
+        ["reg     [177:0]  id_split_short2_inst1_data;"], "after",
+        wrap_nwisa(["reg     [103:0]  nwisa_sb_id_r;"],
+                   markers, "nwisa.id_dp.regs")))
+    body = [
+        "always @(posedge id_inst_clk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b)",
+        "    nwisa_sb_id_r[103:0] <= 104'd0;",
+        "  else if(rtu_idu_flush_fe)",
+        "    nwisa_sb_id_r[103:0] <= 104'd0;",
+        "  else if(!ctrl_dp_id_stall)",
+        "    nwisa_sb_id_r[103:0] <= nwisa_sb_id_in[103:0];",
+        "  else",
+        "    nwisa_sb_id_r[103:0] <= nwisa_sb_id_r[103:0];",
+        "end",
+        "assign nwisa_sb_id_out[103:0] = nwisa_sb_id_r[103:0];",
+    ]
+    s.append(Site(
+        "nwisa.id_dp.sb_reg", "id_dp",
+        ["//----------------------------------------------------------",
+         "//                ID/IR pipeline registers",
+         "//----------------------------------------------------------"],
+        "before", wrap_nwisa(body, markers, "nwisa.id_dp.sb_reg") + [""]))
+    return s
+
+
+# ---- ct_idu_ir_dp.v -------------------------------------------------------
+
+def _nwisa_ir_dp_sites(markers: bool = True) -> list[Site]:
+    s: list[Site] = []
+    s.append(Site(
+        "nwisa.ir_dp.port_list", "ir_dp",
+        ["  vrt_dp_inst3_srcvm_data", ");"], "replace", [],
+        replace_with=["  vrt_dp_inst3_srcvm_data"]
+        + wrap_nwisa(["  , nwisa_sb_id_in", "  , nwisa_sb_ir_out"],
+                     markers, "nwisa.ir_dp.port_list") + [");"]))
+    s.append(Site(
+        "nwisa.ir_dp.inputs", "ir_dp",
+        ["input   [177:0]  dp_id_pipedown_inst3_data;"], "after",
+        wrap_nwisa(["input   [103:0]  nwisa_sb_id_in;"],
+                   markers, "nwisa.ir_dp.inputs")))
+    s.append(Site(
+        "nwisa.ir_dp.outputs", "ir_dp",
+        ["output  [270:0]  dp_ir_inst3_data;"], "after",
+        wrap_nwisa(["output  [103:0]  nwisa_sb_ir_out;"],
+                   markers, "nwisa.ir_dp.outputs")))
+    s.append(Site(
+        "nwisa.ir_dp.regs", "ir_dp",
+        ["reg     [177:0]  ir_inst3_data;"], "after",
+        wrap_nwisa(["reg     [103:0]  nwisa_sb_ir_r;"],
+                   markers, "nwisa.ir_dp.regs")))
+    body = [
+        "always @(posedge ir_inst_clk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b)",
+        "    nwisa_sb_ir_r[103:0] <= 104'd0;",
+        "  else if(!ctrl_ir_stall)",
+        "    nwisa_sb_ir_r[103:0] <= nwisa_sb_id_in[103:0];",
+        "  else",
+        "    nwisa_sb_ir_r[103:0] <= nwisa_sb_ir_r[103:0];",
+        "end",
+        "assign nwisa_sb_ir_out[103:0] = nwisa_sb_ir_r[103:0];",
+    ]
+    s.append(Site(
+        "nwisa.ir_dp.sb_reg", "ir_dp",
+        ["//==========================================================",
+         "//                IR/IS pipeline registers",
+         "//=========================================================="],
+        "before", wrap_nwisa(body, markers, "nwisa.ir_dp.sb_reg") + [""]))
+    return s
+
+
+# ---- ct_idu_is_pipe_entry.v ----------------------------------------------
+
+def _nwisa_pipe_entry_sites(markers: bool = True) -> list[Site]:
+    s: list[Site] = []
+    s.append(Site(
+        "nwisa.pipe_entry.port_list", "pipe_entry",
+        ["  x_read_data", ");"], "replace", [],
+        replace_with=wrap_nwisa(
+            ["  x_create_nwisa,", "  x_read_nwisa,"],
+            markers, "nwisa.pipe_entry.port_list")
+        + ["  x_read_data", ");"]))
+    s.append(Site(
+        "nwisa.pipe_entry.inputs", "pipe_entry",
+        ["input   [270:0]  x_create_data;"], "after",
+        wrap_nwisa(["input   [25 :0]  x_create_nwisa;"],
+                   markers, "nwisa.pipe_entry.inputs")))
+    s.append(Site(
+        "nwisa.pipe_entry.outputs", "pipe_entry",
+        ["output  [270:0]  x_read_data;"], "after",
+        wrap_nwisa(["output  [25 :0]  x_read_nwisa;"],
+                   markers, "nwisa.pipe_entry.outputs")))
+    s.append(Site(
+        "nwisa.pipe_entry.regs", "pipe_entry",
+        ["reg     [31 :0]  entry_opcode;"], "after",
+        wrap_nwisa(["reg     [25 :0]  entry_nwisa_sb;"],
+                   markers, "nwisa.pipe_entry.regs")))
+    body = [
+        "always @(posedge create_clk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b)",
+        "    entry_nwisa_sb[25:0] <= 26'd0;",
+        "  else if(x_create_dp_en)",
+        "    entry_nwisa_sb[25:0] <= x_create_nwisa[25:0];",
+        "  else",
+        "    entry_nwisa_sb[25:0] <= entry_nwisa_sb[25:0];",
+        "end",
+    ]
+    s.append(Site(
+        "nwisa.pipe_entry.staging", "pipe_entry",
+        ["//rename for read output"], "before",
+        wrap_nwisa(body, markers, "nwisa.pipe_entry.staging") + [""]))
+    s.append(Site(
+        "nwisa.pipe_entry.read_assign", "pipe_entry",
+        ["assign x_read_data[IS_OPCODE:IS_OPCODE-31]            = entry_opcode[31:0];"],
+        "after",
+        wrap_nwisa(["assign x_read_nwisa[25:0]                = entry_nwisa_sb[25:0];"],
+                   markers, "nwisa.pipe_entry.read_assign")))
+    return s
+
+
+# ---- ct_idu_is_dp.v -------------------------------------------------------
+
+NWISA_IS_DP_PORTS = [
+    "  nwisa_sb_ir_in,",
+    "  nwisa_biq_in0,",
+    "  nwisa_biq_in1,",
+    "  nwisa_biq_in2,",
+    "  nwisa_biq_in3,",
+    "  nwisa_sb_is_out,",
+    "  nwisa_biq_create0,",
+    "  nwisa_biq_create1,",
+    "  nwisa_biq_bypass,",
+    "  idu_rtu_rob_create0_nwisa_sb,",
+    "  idu_rtu_rob_create1_nwisa_sb,",
+    "  idu_rtu_rob_create2_nwisa_sb,",
+    "  idu_rtu_rob_create3_nwisa_sb",
+]
+
+
+def _nwisa_is_dp_sites(markers: bool = True) -> list[Site]:
+    s: list[Site] = []
+    s.append(Site(
+        "nwisa.is_dp.port_list", "is_dp",
+        ["  viq1_viq_create1_entry", ");"], "replace", [],
+        replace_with=["  viq1_viq_create1_entry"]
+        + wrap_nwisa([("  , " + p.lstrip()) for p in NWISA_IS_DP_PORTS],
+                     markers, "nwisa.is_dp.port_list")
+        + [");"]))
+    ins = [
+        "input   [103:0]  nwisa_sb_ir_in;",
+        "input   [80 :0]  nwisa_biq_in0;",
+        "input   [80 :0]  nwisa_biq_in1;",
+        "input   [80 :0]  nwisa_biq_in2;",
+        "input   [80 :0]  nwisa_biq_in3;",
+    ]
+    s.append(Site("nwisa.is_dp.inputs", "is_dp",
+                  ["input   [270:0]  dp_ir_inst3_data;"], "after",
+                  wrap_nwisa(ins, markers, "nwisa.is_dp.inputs")))
+    outs = [
+        "output  [103:0]  nwisa_sb_is_out;",
+        "output  [80 :0]  nwisa_biq_create0;",
+        "output  [80 :0]  nwisa_biq_create1;",
+        "output  [80 :0]  nwisa_biq_bypass;",
+        "output  [25 :0]  idu_rtu_rob_create0_nwisa_sb;",
+        "output  [25 :0]  idu_rtu_rob_create1_nwisa_sb;",
+        "output  [25 :0]  idu_rtu_rob_create2_nwisa_sb;",
+        "output  [25 :0]  idu_rtu_rob_create3_nwisa_sb;",
+    ]
+    s.append(Site("nwisa.is_dp.outputs", "is_dp",
+                  ["output  [39 :0]  idu_rtu_rob_create3_data;"], "after",
+                  wrap_nwisa(outs, markers, "nwisa.is_dp.outputs")))
+    regs = []
+    # Output ports driven from always @(*) blocks below must be re-declared
+    # as reg (Verilog-2001 port re-declaration, same pattern as the legacy
+    # idu_rtu_rob_create*_data outputs); otherwise tools reject the
+    # procedural assignment to an implicit net.
+    for i in range(3):
+        regs.append(f"reg     [25 :0]  idu_rtu_rob_create{i}_nwisa_sb;")
+    for i in range(4):
+        regs.append(f"reg     [25 :0]  is_inst{i}_create_nwisa_sb;")
+    regs += [
+        "reg     [80 :0]  is_biq_create0_nwisa;",
+        "reg     [80 :0]  is_biq_create1_nwisa;",
+    ]
+    s.append(Site("nwisa.is_dp.regs", "is_dp",
+                  ["reg     [270:0]  is_inst0_create_data;"], "after",
+                  wrap_nwisa(regs, markers, "nwisa.is_dp.regs")))
+    wires = [f"wire    [25 :0]  is_inst{i}_read_nwisa_sb;" for i in range(4)]
+    s.append(Site("nwisa.is_dp.wires", "is_dp",
+                  ["wire    [270:0]  is_inst0_read_data;"], "after",
+                  wrap_nwisa(wires, markers, "nwisa.is_dp.wires")))
+
+    # pipe_entry instance connections: .x_create_nwisa / .x_read_nwisa
+    for i in range(4):
+        anchor = (f"  .x_create_data                           "
+                  f"(is_inst{i}_create_data                   ),")
+        s.append(Site(
+            f"nwisa.is_dp.pipe{i}.conns", "is_dp",
+            [anchor], "after",
+            wrap_nwisa([
+                _nw_conn("x_create_nwisa", f"is_inst{i}_create_nwisa_sb"),
+                _nw_conn("x_read_nwisa", f"is_inst{i}_read_nwisa_sb"),
+            ], markers, f"nwisa.is_dp.pipe{i}.conns")))
+
+    # main NWISA logic block before endmodule
+    body: list[str] = [
+        "// Pass 3 P3-C NWISA sideband shift muxes (same ctrl_xx_is_inst_*_sel",
+        "// as legacy IS data), BIQ 81-bit view create muxes, ROB create",
+        "// sideband outputs.",
+        "wire [25:0] dp_ir_inst0_nwisa_sb = nwisa_sb_ir_in[0*26 +: 26];",
+        "wire [25:0] dp_ir_inst1_nwisa_sb = nwisa_sb_ir_in[1*26 +: 26];",
+        "wire [25:0] dp_ir_inst2_nwisa_sb = nwisa_sb_ir_in[2*26 +: 26];",
+        "wire [25:0] dp_ir_inst3_nwisa_sb = nwisa_sb_ir_in[3*26 +: 26];",
+        "always @( dp_ir_inst0_nwisa_sb[25:0]",
+        "       or is_inst2_read_nwisa_sb[25:0]",
+        "       or ctrl_xx_is_inst0_sel[1:0])",
+        "begin",
+        "  case(ctrl_xx_is_inst0_sel[1:0])",
+        "    2'b01  : is_inst0_create_nwisa_sb[25:0] = is_inst2_read_nwisa_sb[25:0];",
+        "    2'b10  : is_inst0_create_nwisa_sb[25:0] = dp_ir_inst0_nwisa_sb[25:0];",
+        "    default: is_inst0_create_nwisa_sb[25:0] = {26{1'bx}};",
+        "  endcase",
+        "end",
+        "always @( dp_ir_inst0_nwisa_sb[25:0]",
+        "       or ctrl_xx_is_inst_sel[2:0]",
+        "       or dp_ir_inst1_nwisa_sb[25:0]",
+        "       or is_inst3_read_nwisa_sb[25:0])",
+        "begin",
+        "  case(ctrl_xx_is_inst_sel[2:0])",
+        "    3'b001 : is_inst1_create_nwisa_sb[25:0] = is_inst3_read_nwisa_sb[25:0];",
+        "    3'b010 : is_inst1_create_nwisa_sb[25:0] = dp_ir_inst0_nwisa_sb[25:0];",
+        "    3'b100 : is_inst1_create_nwisa_sb[25:0] = dp_ir_inst1_nwisa_sb[25:0];",
+        "    default: is_inst1_create_nwisa_sb[25:0] = {26{1'bx}};",
+        "  endcase",
+        "end",
+        "always @( dp_ir_inst0_nwisa_sb[25:0]",
+        "       or ctrl_xx_is_inst_sel[2:0]",
+        "       or dp_ir_inst1_nwisa_sb[25:0]",
+        "       or dp_ir_inst2_nwisa_sb[25:0])",
+        "begin",
+        "  case(ctrl_xx_is_inst_sel[2:0])",
+        "    3'b001 : is_inst2_create_nwisa_sb[25:0] = dp_ir_inst0_nwisa_sb[25:0];",
+        "    3'b010 : is_inst2_create_nwisa_sb[25:0] = dp_ir_inst1_nwisa_sb[25:0];",
+        "    3'b100 : is_inst2_create_nwisa_sb[25:0] = dp_ir_inst2_nwisa_sb[25:0];",
+        "    default: is_inst2_create_nwisa_sb[25:0] = {26{1'bx}};",
+        "  endcase",
+        "end",
+        "always @( ctrl_xx_is_inst_sel[2:0]",
+        "       or dp_ir_inst1_nwisa_sb[25:0]",
+        "       or dp_ir_inst2_nwisa_sb[25:0]",
+        "       or dp_ir_inst3_nwisa_sb[25:0])",
+        "begin",
+        "  case(ctrl_xx_is_inst_sel[2:0])",
+        "    3'b001 : is_inst3_create_nwisa_sb[25:0] = dp_ir_inst1_nwisa_sb[25:0];",
+        "    3'b010 : is_inst3_create_nwisa_sb[25:0] = dp_ir_inst2_nwisa_sb[25:0];",
+        "    3'b100 : is_inst3_create_nwisa_sb[25:0] = dp_ir_inst3_nwisa_sb[25:0];",
+        "    default: is_inst3_create_nwisa_sb[25:0] = {26{1'bx}};",
+        "  endcase",
+        "end",
+        "assign nwisa_sb_is_out[103:0] = {is_inst3_read_nwisa_sb[25:0],",
+        "                                 is_inst2_read_nwisa_sb[25:0],",
+        "                                 is_inst1_read_nwisa_sb[25:0],",
+        "                                 is_inst0_read_nwisa_sb[25:0]};",
+        "",
+        "// NWISA BIQ 81-bit view create muxes (same create sel as legacy)",
+    ]
+    for sel, tgt in (("create0", "is_biq_create0_nwisa"),
+                     ("create1", "is_biq_create1_nwisa")):
+        body += [
+            "always @( nwisa_biq_in0[80:0]",
+            "       or nwisa_biq_in1[80:0]",
+            "       or nwisa_biq_in2[80:0]",
+            "       or nwisa_biq_in3[80:0]",
+            f"       or ctrl_dp_is_dis_biq_{sel}_sel[1:0])",
+            "begin",
+            f"  case(ctrl_dp_is_dis_biq_{sel}_sel[1:0])",
+        ]
+        for i in range(4):
+            body.append(
+                f"    2'd{i}: {tgt}[80:0] = nwisa_biq_in{i}[80:0];")
+        body += [
+            f"    default: {tgt}[80:0] = {{81{{1'bx}}}};",
+            "  endcase",
+            "end",
+        ]
+    body += [
+        "assign nwisa_biq_create0[80:0] = {81{ctrl_biq_create0_gateclk_en}}",
+        "                                   & is_biq_create0_nwisa[80:0];",
+        "assign nwisa_biq_create1[80:0] = {81{ctrl_biq_create1_gateclk_en}}",
+        "                                   & is_biq_create1_nwisa[80:0];",
+        "assign nwisa_biq_bypass[80:0]  = is_biq_create0_nwisa[80:0];",
+        "",
+        "// NWISA per-create ROB sideband (same ctrl_dp_is_dis_rob_create*_sel",
+        "// as legacy ROB create payload; slot mapping = first inst of group).",
+        "always @( is_inst0_read_nwisa_sb[25:0]",
+        "       or ctrl_dp_is_dis_rob_create0_sel[1:0])",
+        "begin",
+        "  case(ctrl_dp_is_dis_rob_create0_sel[1:0])",
+        "    2'd0: idu_rtu_rob_create0_nwisa_sb[25:0] = is_inst0_read_nwisa_sb[25:0];",
+        "    2'd1: idu_rtu_rob_create0_nwisa_sb[25:0] = is_inst0_read_nwisa_sb[25:0];",
+        "    2'd2: idu_rtu_rob_create0_nwisa_sb[25:0] = is_inst0_read_nwisa_sb[25:0];",
+        "    default: idu_rtu_rob_create0_nwisa_sb[25:0] = {26{1'bx}};",
+        "  endcase",
+        "end",
+        "always @( is_inst1_read_nwisa_sb[25:0]",
+        "       or is_inst2_read_nwisa_sb[25:0]",
+        "       or is_inst3_read_nwisa_sb[25:0]",
+        "       or ctrl_dp_is_dis_rob_create1_sel[2:0])",
+        "begin",
+        "  case(ctrl_dp_is_dis_rob_create1_sel[2:0])",
+        "    3'd0: idu_rtu_rob_create1_nwisa_sb[25:0] = is_inst1_read_nwisa_sb[25:0];",
+        "    3'd1: idu_rtu_rob_create1_nwisa_sb[25:0] = is_inst1_read_nwisa_sb[25:0];",
+        "    3'd2: idu_rtu_rob_create1_nwisa_sb[25:0] = is_inst2_read_nwisa_sb[25:0];",
+        "    3'd3: idu_rtu_rob_create1_nwisa_sb[25:0] = is_inst3_read_nwisa_sb[25:0];",
+        "    3'd4: idu_rtu_rob_create1_nwisa_sb[25:0] = is_inst1_read_nwisa_sb[25:0];",
+        "    default: idu_rtu_rob_create1_nwisa_sb[25:0] = {26{1'bx}};",
+        "  endcase",
+        "end",
+        "always @( is_inst2_read_nwisa_sb[25:0]",
+        "       or is_inst3_read_nwisa_sb[25:0]",
+        "       or ctrl_dp_is_dis_rob_create2_sel[1:0])",
+        "begin",
+        "  case(ctrl_dp_is_dis_rob_create2_sel[1:0])",
+        "    2'd0: idu_rtu_rob_create2_nwisa_sb[25:0] = is_inst2_read_nwisa_sb[25:0];",
+        "    2'd2: idu_rtu_rob_create2_nwisa_sb[25:0] = is_inst2_read_nwisa_sb[25:0];",
+        "    2'd3: idu_rtu_rob_create2_nwisa_sb[25:0] = is_inst3_read_nwisa_sb[25:0];",
+        "    default: idu_rtu_rob_create2_nwisa_sb[25:0] = {26{1'bx}};",
+        "  endcase",
+        "end",
+        "assign idu_rtu_rob_create3_nwisa_sb[25:0] = is_inst3_read_nwisa_sb[25:0];",
+    ]
+    s.append(Site("nwisa.is_dp.logic", "is_dp",
+                  ["endmodule"], "before",
+                  wrap_nwisa(body, markers, "nwisa.is_dp.logic") + [""]))
+    return s
+
+
+# ---- ct_idu_is_biq_entry.v ------------------------------------------------
+
+def _nwisa_biq_entry_sites(markers: bool = True) -> list[Site]:
+    s: list[Site] = []
+    s.append(Site(
+        "nwisa.biq_entry.port_list", "entry",
+        ["  x_vld,", "  x_vld_with_frz", ");"], "before",
+        wrap_nwisa(["  x_create_nwisa,", "  x_read_nwisa,"],
+                   markers, "nwisa.biq_entry.port_list")))
+    s.append(Site(
+        "nwisa.biq_entry.inputs", "entry",
+        ["input   [81:0]  x_create_data;"], "after",
+        wrap_nwisa(["input   [80 :0]  x_create_nwisa;"],
+                   markers, "nwisa.biq_entry.inputs")))
+    s.append(Site(
+        "nwisa.biq_entry.outputs", "entry",
+        ["output  [81:0]  x_read_data;"], "after",
+        wrap_nwisa(["output  [80 :0]  x_read_nwisa;"],
+                   markers, "nwisa.biq_entry.outputs")))
+    s.append(Site(
+        "nwisa.biq_entry.regs", "entry",
+        ["reg     [31:0]  opcode;"], "after",
+        wrap_nwisa(["reg     [80 :0]  nwisa_biq_r;"],
+                   markers, "nwisa.biq_entry.regs")))
+    body = [
+        "always @(posedge create_clk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b)",
+        "    nwisa_biq_r[80:0] <= 81'd0;",
+        "  else if(x_create_dp_en)",
+        "    nwisa_biq_r[80:0] <= x_create_nwisa[80:0];",
+        "  else",
+        "    nwisa_biq_r[80:0] <= nwisa_biq_r[80:0];",
+        "end",
+    ]
+    s.append(Site(
+        "nwisa.biq_entry.staging", "entry",
+        ["//==========================================================",
+         "//                 Instruction Information",
+         "//=========================================================="],
+        "before", wrap_nwisa(body, markers, "nwisa.biq_entry.staging") + [""]))
+    s.append(Site(
+        "nwisa.biq_entry.read_assign", "entry",
+        ["assign x_read_data[BIQ_OPCODE:BIQ_OPCODE-31] = opcode[31:0];"],
+        "after",
+        wrap_nwisa(["assign x_read_nwisa[80:0]                    = nwisa_biq_r[80:0];"],
+                   markers, "nwisa.biq_entry.read_assign")))
+    return s
+
+
+# ---- ct_idu_is_biq.v ------------------------------------------------------
+
+def _nwisa_biq_iq_sites(markers: bool = True) -> list[Site]:
+    n = 12
+    w = 81
+    s: list[Site] = []
+    s.append(Site(
+        "nwisa.biq.port_list", "iq",
+        ["  vfpu_idu_ex1_pipe7_preg_dupx", ");"], "replace", [],
+        replace_with=["  vfpu_idu_ex1_pipe7_preg_dupx"]
+        + wrap_nwisa([
+            "  , dp_biq_bypass_nwisa",
+            "  , dp_biq_create0_nwisa",
+            "  , dp_biq_create1_nwisa",
+            "  , biq_dp_issue_read_nwisa",
+        ], markers, "nwisa.biq.port_list") + [");"]))
+    s.append(Site(
+        "nwisa.biq.inputs", "iq",
+        ["input   [81:0]  dp_biq_create1_data;"], "after",
+        wrap_nwisa([
+            "input   [80 :0]  dp_biq_bypass_nwisa;",
+            "input   [80 :0]  dp_biq_create0_nwisa;",
+            "input   [80 :0]  dp_biq_create1_nwisa;",
+        ], markers, "nwisa.biq.inputs")))
+    s.append(Site(
+        "nwisa.biq.outputs", "iq",
+        ["output  [81:0]  biq_dp_issue_read_data;"], "after",
+        wrap_nwisa(["output  [80 :0]  biq_dp_issue_read_nwisa;"],
+                   markers, "nwisa.biq.outputs")))
+    decls: list[str] = []
+    for i in range(n):
+        decls.append(f"reg     [{w-1} :0]  biq_entry{i}_create_nwisa;")
+    for i in range(n):
+        decls.append(f"wire    [{w-1} :0]  biq_entry{i}_read_nwisa;")
+    decls.append(f"reg     [{w-1} :0]  biq_entry_read_nwisa;")
+    s.append(Site(
+        "nwisa.biq.decls", "iq",
+        ["reg     [81:0]  biq_entry0_create_data;"], "after",
+        wrap_nwisa(decls, markers, "nwisa.biq.decls")))
+    # create selectors
+    body: list[str] = [
+        "// Pass 3 P3-C NWISA 81-bit BIQ view create selectors mirroring the",
+        "// legacy create data mux (same biq_entry_create_sel per entry).",
+    ]
+    for i in range(n):
+        body += [
+            f"always @( biq_entry_create_sel[{i}]",
+            "       or dp_biq_create1_nwisa[80:0]",
+            "       or dp_biq_create0_nwisa[80:0])",
+            "begin",
+            f"  if(!biq_entry_create_sel[{i}])",
+            f"    biq_entry{i}_create_nwisa[80:0] = dp_biq_create0_nwisa[80:0];",
+            "  else",
+            f"    biq_entry{i}_create_nwisa[80:0] = dp_biq_create1_nwisa[80:0];",
+            "end",
+        ]
+    s.append(Site(
+        "nwisa.biq.create_sels", "iq",
+        ['// &Instance("ct_idu_is_biq_entry", "x_ct_idu_is_biq_entry0"); @755'],
+        "before", wrap_nwisa(body, markers, "nwisa.biq.create_sels") + [""]))
+    # per-entry connections
+    for i in range(n):
+        anchor = _nw_conn("x_read_data", f"biq_entry{i}_read_data", comma=True)
+        s.append(Site(
+            f"nwisa.biq.entry{i}.conns", "iq",
+            [anchor], "after",
+            wrap_nwisa([
+                _nw_conn("x_create_nwisa", f"biq_entry{i}_create_nwisa"),
+                _nw_conn("x_read_nwisa", f"biq_entry{i}_read_nwisa"),
+            ], markers, f"nwisa.biq.entry{i}.conns")))
+    # issue read mux + bypass
+    body = [
+        "// Pass 3 P3-C NWISA 81-bit BIQ view issue read mux + bypass.",
+        "always @( biq_entry0_read_nwisa[80:0]",
+    ]
+    for i in range(1, n):
+        body.append(f"       or biq_entry{i}_read_nwisa[80:0]")
+    body += [
+        "       or biq_entry_issue_en[11:0])",
+        "begin",
+        "  case (biq_entry_issue_en[11:0])",
+    ]
+    for i in range(n):
+        body.append(
+            f"    12'h{1 << i:03x}: biq_entry_read_nwisa[80:0] = "
+            f"biq_entry{i}_read_nwisa[80:0];")
+    body += [
+        "    default: biq_entry_read_nwisa[80:0] = {81{1'bx}};",
+        "  endcase",
+        "end",
+        "assign biq_dp_issue_read_nwisa[80:0] =",
+        "         (biq_create_bypass_empty)",
+        "         ? dp_biq_bypass_nwisa[80:0]",
+        "         : biq_entry_read_nwisa[80:0];",
+    ]
+    s.append(Site(
+        "nwisa.biq.issue", "iq",
+        ["//if no entry valid, select bypass path"], "before",
+        wrap_nwisa(body, markers, "nwisa.biq.issue") + [""]))
+    return s
+
+
+# ---- ct_idu_rf_dp.v -------------------------------------------------------
+
+def _nwisa_rf_dp_sites(markers: bool = True) -> list[Site]:
+    s: list[Site] = []
+    s.append(Site(
+        "nwisa.rf_dp.port_list", "rf_dp",
+        ["  viq1_xx_issue_en", ");"], "replace", [],
+        replace_with=["  viq1_xx_issue_en"]
+        + wrap_nwisa([
+            "  , biq_dp_issue_read_nwisa",
+            "  , idu_iu_rf_pipe2_nwisa_biq",
+        ], markers, "nwisa.rf_dp.port_list") + [");"]))
+    s.append(Site(
+        "nwisa.rf_dp.inputs", "rf_dp",
+        ["input   [81 :0]  biq_dp_issue_read_data;"], "after",
+        wrap_nwisa(["input   [80 :0]  biq_dp_issue_read_nwisa;"],
+                   markers, "nwisa.rf_dp.inputs")))
+    s.append(Site(
+        "nwisa.rf_dp.outputs", "rf_dp",
+        ["output  [6  :0]  idu_iu_rf_pipe2_iid;"], "after",
+        wrap_nwisa(["output  [80 :0]  idu_iu_rf_pipe2_nwisa_biq;"],
+                   markers, "nwisa.rf_dp.outputs")))
+    s.append(Site(
+        "nwisa.rf_dp.regs", "rf_dp",
+        ["reg     [81 :0]  rf_pipe2_data;"], "after",
+        wrap_nwisa(["reg     [80 :0]  rf_pipe2_nwisa_biq;"],
+                   markers, "nwisa.rf_dp.regs")))
+    body = [
+        "always @(posedge rf_pipe2_clk or negedge cpurst_b)",
+        "begin",
+        "  if(!cpurst_b)",
+        "    rf_pipe2_nwisa_biq[80:0] <= 81'd0;",
+        "  else if(biq_xx_issue_en)",
+        "    rf_pipe2_nwisa_biq[80:0] <= biq_dp_issue_read_nwisa[80:0];",
+        "  else",
+        "    rf_pipe2_nwisa_biq[80:0] <= rf_pipe2_nwisa_biq[80:0];",
+        "end",
+    ]
+    s.append(Site(
+        "nwisa.rf_dp.staging", "rf_dp",
+        ["always @(posedge rf_pipe2_clk or negedge cpurst_b)",
+         "begin",
+         "  if(!cpurst_b) begin",
+         "    rf_pipe2_iq_entry[11:0]       <= 12'b0;",
+         "    rf_pipe2_data[BIQ_WIDTH-1:0]  <= {BIQ_WIDTH{1'b0}};"],
+        "before", wrap_nwisa(body, markers, "nwisa.rf_dp.staging") + [""]))
+    s.append(Site(
+        "nwisa.rf_dp.output_assign", "rf_dp",
+        ["assign idu_iu_rf_pipe2_iid[6:0]     = rf_pipe2_data[BIQ_IID:BIQ_IID-6];"],
+        "after",
+        wrap_nwisa(["assign idu_iu_rf_pipe2_nwisa_biq[80:0] = rf_pipe2_nwisa_biq[80:0];"],
+                   markers, "nwisa.rf_dp.output_assign")))
+    return s
+
+
+
+# ---- ct_idu_top.v ---------------------------------------------------------
+
+NWISA_IDU_TOP_PORTS = [
+    "  nwisa_sb_id_in,",
+    "  nwisa_biq_slot0,",
+    "  nwisa_biq_slot1,",
+    "  nwisa_biq_slot2,",
+    "  nwisa_biq_slot3,",
+    "  nwisa_sb_is_out,",
+    "  idu_rtu_rob_create0_nwisa_sb,",
+    "  idu_rtu_rob_create1_nwisa_sb,",
+    "  idu_rtu_rob_create2_nwisa_sb,",
+    "  idu_rtu_rob_create3_nwisa_sb,",
+    "  idu_iu_rf_pipe2_nwisa_biq",
+]
+
+
+def _nwisa_idu_top_sites(markers: bool = True) -> list[Site]:
+    s: list[Site] = []
+    s.append(Site(
+        "nwisa.top.port_list", "top",
+        ["  vfpu_idu_vdiv_wb_stall", ");"], "replace", [],
+        replace_with=["  vfpu_idu_vdiv_wb_stall"]
+        + wrap_nwisa([("  , " + p.lstrip()) for p in NWISA_IDU_TOP_PORTS],
+                     markers, "nwisa.top.port_list")
+        + [");"]))
+    ins = [
+        "input   [103:0]  nwisa_sb_id_in;",
+        "input   [80 :0]  nwisa_biq_slot0;",
+        "input   [80 :0]  nwisa_biq_slot1;",
+        "input   [80 :0]  nwisa_biq_slot2;",
+        "input   [80 :0]  nwisa_biq_slot3;",
+    ]
+    s.append(Site("nwisa.top.inputs", "top",
+                  ["input   [72 :0]  ifu_idu_ib_inst0_data;"], "after",
+                  wrap_nwisa(ins, markers, "nwisa.top.inputs")))
+    outs = [
+        "output  [103:0]  nwisa_sb_is_out;",
+        "output  [25 :0]  idu_rtu_rob_create0_nwisa_sb;",
+        "output  [25 :0]  idu_rtu_rob_create1_nwisa_sb;",
+        "output  [25 :0]  idu_rtu_rob_create2_nwisa_sb;",
+        "output  [25 :0]  idu_rtu_rob_create3_nwisa_sb;",
+        "output  [80 :0]  idu_iu_rf_pipe2_nwisa_biq;",
+    ]
+    s.append(Site("nwisa.top.outputs", "top",
+                  ["output  [39 :0]  idu_rtu_rob_create0_data;"], "after",
+                  wrap_nwisa(outs, markers, "nwisa.top.outputs")))
+    wires = [
+        "wire    [103:0]  nwisa_sb_id_w;",
+        "wire    [103:0]  nwisa_sb_ir_w;",
+        "wire    [80 :0]  nwisa_biq_create0_w;",
+        "wire    [80 :0]  nwisa_biq_create1_w;",
+        "wire    [80 :0]  nwisa_biq_bypass_w;",
+        "wire    [80 :0]  nwisa_biq_issue_read_w;",
+    ]
+    s.append(Site("nwisa.top.wires", "top",
+                  ["wire    [81 :0]  biq_dp_issue_read_data;"], "after",
+                  wrap_nwisa(wires, markers, "nwisa.top.wires")))
+
+    # 1) id_dp instance connections
+    a = "  .ifu_idu_ib_inst0_data           (ifu_idu_ib_inst0_data          ),"
+    s.append(Site("nwisa.top.id_dp.conns", "top", [a], "after",
+                  wrap_nwisa([
+                      "  .nwisa_sb_id_in                 (nwisa_sb_id_in                ),",
+                      "  .nwisa_sb_id_out                (nwisa_sb_id_w                 ),",
+                  ], markers, "nwisa.top.id_dp.conns")))
+    # 2) ir_dp instance connections
+    a = "  .ctrl_dp_ir_inst0_vld       (ctrl_dp_ir_inst0_vld      ),"
+    s.append(Site("nwisa.top.ir_dp.conns", "top", [a], "after",
+                  wrap_nwisa([
+                      "  .nwisa_sb_id_in             (nwisa_sb_id_w              ),",
+                      "  .nwisa_sb_ir_out            (nwisa_sb_ir_w             ),",
+                  ], markers, "nwisa.top.ir_dp.conns")))
+    # 3) is_dp instance connections
+    a = "  .idu_rtu_rob_create0_data                (idu_rtu_rob_create0_data               ),"
+    isdp_conns = [
+        "  .nwisa_sb_ir_in                         (nwisa_sb_ir_w                         ),",
+        "  .nwisa_biq_in0                          (nwisa_biq_slot0                       ),",
+        "  .nwisa_biq_in1                          (nwisa_biq_slot1                       ),",
+        "  .nwisa_biq_in2                          (nwisa_biq_slot2                       ),",
+        "  .nwisa_biq_in3                          (nwisa_biq_slot3                       ),",
+        "  .nwisa_sb_is_out                        (nwisa_sb_is_out                       ),",
+        "  .nwisa_biq_create0                      (nwisa_biq_create0_w                   ),",
+        "  .nwisa_biq_create1                      (nwisa_biq_create1_w                   ),",
+        "  .nwisa_biq_bypass                       (nwisa_biq_bypass_w                    ),",
+        "  .idu_rtu_rob_create0_nwisa_sb           (idu_rtu_rob_create0_nwisa_sb          ),",
+        "  .idu_rtu_rob_create1_nwisa_sb           (idu_rtu_rob_create1_nwisa_sb          ),",
+        "  .idu_rtu_rob_create2_nwisa_sb           (idu_rtu_rob_create2_nwisa_sb          ),",
+        "  .idu_rtu_rob_create3_nwisa_sb           (idu_rtu_rob_create3_nwisa_sb          ),",
+    ]
+    s.append(Site("nwisa.top.is_dp.conns", "top", [a], "after",
+                  wrap_nwisa(isdp_conns, markers, "nwisa.top.is_dp.conns")))
+    # 4) is_biq instance connections
+    a = "  .biq_top_biq_entry_cnt                   (biq_top_biq_entry_cnt                  ),"
+    s.append(Site("nwisa.top.is_biq.conns", "top", [a], "after",
+                  wrap_nwisa([
+                      "  .dp_biq_bypass_nwisa                     (nwisa_biq_bypass_w                    ),",
+                      "  .dp_biq_create0_nwisa                    (nwisa_biq_create0_w                   ),",
+                      "  .dp_biq_create1_nwisa                    (nwisa_biq_create1_w                   ),",
+                      "  .biq_dp_issue_read_nwisa                 (nwisa_biq_issue_read_w                ),",
+                  ], markers, "nwisa.top.is_biq.conns")))
+    # 5) rf_dp instance connections
+    a = "  .idu_iu_rf_pipe2_iid                    (idu_iu_rf_pipe2_iid                   ),"
+    s.append(Site("nwisa.top.rf_dp.conns", "top", [a], "after",
+                  wrap_nwisa([
+                      "  .biq_dp_issue_read_nwisa                 (nwisa_biq_issue_read_w                ),",
+                      "  .idu_iu_rf_pipe2_nwisa_biq               (idu_iu_rf_pipe2_nwisa_biq             ),",
+                  ], markers, "nwisa.top.rf_dp.conns")))
+    return s
+
+
 # ---------------------------------------------------------------------------
 # Generation / validation driver
 # ---------------------------------------------------------------------------
@@ -6291,13 +6997,34 @@ LSIQ_GEN_FILES = [
 ]
 
 
-def build_lsiq_final_sites(markers: bool = True) -> dict[str, list[Site]]:
-    """Final post-P2C site table: legacy P2A/P2B + P2C LSIQ families."""
+def _append_nwisa_sites(site_map: dict[str, list[Site]],
+                       markers: bool = True) -> dict[str, list[Site]]:
+    """Append the Pass 3 P3-C NWISA additive site family after legacy sites."""
+    nw = {
+        "ct_idu_id_dp.v": _nwisa_id_dp_sites(markers),
+        "ct_idu_ir_dp.v": _nwisa_ir_dp_sites(markers),
+        "ct_idu_is_pipe_entry.v": _nwisa_pipe_entry_sites(markers),
+        "ct_idu_is_dp.v": _nwisa_is_dp_sites(markers),
+        "ct_idu_is_biq.v": _nwisa_biq_iq_sites(markers),
+        "ct_idu_is_biq_entry.v": _nwisa_biq_entry_sites(markers),
+        "ct_idu_rf_dp.v": _nwisa_rf_dp_sites(markers),
+        "ct_idu_top.v": _nwisa_idu_top_sites(markers),
+    }
+    for fname, sites in nw.items():
+        site_map[fname] = site_map.get(fname, []) + sites
+    return site_map
+
+
+def _build_lsiq_legacy_sites(markers: bool = True) -> dict[str, list[Site]]:
     base = build_legacy_sites(markers)
     lsiq = QUEUE_SPECS["lsiq"]
     return {
+        "ct_idu_id_dp.v": [],
+        "ct_idu_ir_dp.v": [],
         "ct_idu_is_dp.v": base["ct_idu_is_dp.v"] + _lsiq_dp_sites(lsiq, markers),
         "ct_idu_is_pipe_entry.v": base["ct_idu_is_pipe_entry.v"],
+        "ct_idu_is_biq.v": _iq_sites(BIQ_SPEC, False),
+        "ct_idu_is_biq_entry.v": _biq_entry_sites(BIQ_SPEC, False),
         "ct_idu_is_lsiq.v": _lsiq_iq_sites(lsiq, markers),
         "ct_idu_is_lsiq_entry.v": _lsiq_entry_sites(lsiq, markers),
         "ct_idu_rf_dp.v": base["ct_idu_rf_dp.v"] + _lsiq_rf_dp_sites(lsiq, markers),
@@ -6315,6 +7042,11 @@ def build_lsiq_final_sites(markers: bool = True) -> dict[str, list[Site]]:
     }
 
 
+def build_lsiq_final_sites(markers: bool = True) -> dict[str, list[Site]]:
+    """Final post-P2C site table: legacy P2A/P2B + P2C LSIQ + NWISA stage."""
+    return _append_nwisa_sites(_build_lsiq_legacy_sites(markers), markers)
+
+
 VIQ_GEN_FILES = [
     "ct_idu_is_dp.v",
     "ct_idu_is_pipe_entry.v",
@@ -6328,16 +7060,20 @@ VIQ_GEN_FILES = [
 
 
 def build_viq_final_sites(markers: bool = True) -> dict[str, list[Site]]:
-    """Final post-P2D site table: legacy P2A/P2B + P2C LSIQ + P2D VIQ0/VIQ1."""
-    base = build_lsiq_final_sites(markers)
+    """Final post-P2D site table: legacy P2A/P2B + P2C LSIQ + P2D VIQ + NWISA."""
+    base = _build_lsiq_legacy_sites(markers)
     viq0, viq1 = VIQ_SPECS
-    return {
+    legacy = {
+        "ct_idu_id_dp.v": base["ct_idu_id_dp.v"],
+        "ct_idu_ir_dp.v": base["ct_idu_ir_dp.v"],
         "ct_idu_is_dp.v": (
             base["ct_idu_is_dp.v"]
             + _viq_dp_sites(viq0, markers)
             + _viq_dp_sites(viq1, markers)
         ),
         "ct_idu_is_pipe_entry.v": base["ct_idu_is_pipe_entry.v"],
+        "ct_idu_is_biq.v": base["ct_idu_is_biq.v"],
+        "ct_idu_is_biq_entry.v": base["ct_idu_is_biq_entry.v"],
         "ct_idu_is_viq0.v": _viq_iq_sites(viq0, markers),
         "ct_idu_is_viq0_entry.v": _viq_entry_sites(viq0, markers),
         "ct_idu_is_viq1.v": _viq_iq_sites(viq1, markers),
@@ -6355,6 +7091,7 @@ def build_viq_final_sites(markers: bool = True) -> dict[str, list[Site]]:
         "ct_idu_is_lsiq.v": base["ct_idu_is_lsiq.v"],
         "ct_idu_is_lsiq_entry.v": base["ct_idu_is_lsiq_entry.v"],
     }
+    return _append_nwisa_sites(legacy, markers)
 
 
 def generate_viq_all(baseline_ref: str, baseline_dir: Path | None,
